@@ -25,6 +25,47 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## Konfigurasi Autentikasi LokaGIS (Email OTP & Google OAuth)
+
+Salin variabel berikut ke file `.env` backend. Jangan pernah commit nilai secret ke repository.
+
+### SMTP / Email OTP
+
+```env
+OTP_HMAC_SECRET=<secret-acak-minimal-32-karakter>
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=<smtp-user>
+SMTP_PASSWORD=<smtp-password>
+MAIL_FROM="LokaGIS <no-reply@example.com>"
+```
+
+- `OTP_HMAC_SECRET` dipakai untuk HMAC-SHA256 kode OTP 6 digit. Bila tidak diset, backend memakai `JWT_SECRET` sebagai fallback; untuk production disarankan selalu mengisi secret khusus.
+- Arahkan `SMTP_*` ke provider transaksional (SendGrid, Mailgun, SES, Postmark, dan sejenisnya) atau server SMTP lokal seperti Mailpit untuk development.
+- Jangan gunakan konfigurasi SMTP development sebagai konfigurasi production tanpa pemeriksaan.
+
+### Google OAuth 2.0 / OpenID Connect
+
+```env
+GOOGLE_CLIENT_ID=<client-id>.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=<client-secret>
+GOOGLE_CALLBACK_URL=http://localhost:3000/api/auth/google/callback
+FRONTEND_URL=http://localhost:3000
+```
+
+Langkah konfigurasi Google Cloud Console:
+
+1. Buat project atau pilih project di Google Cloud Console.
+2. Buka **APIs & Services → OAuth consent screen**, pilih External/Internal sesuai kebutuhan, lalu tambahkan scope `openid`, `email`, dan `profile`.
+3. Buka **APIs & Services → Credentials → Create Credentials → OAuth client ID**, pilih tipe **Web application**.
+4. Tambahkan **Authorized JavaScript origins**: `http://localhost:3000` (development) dan domain production.
+5. Tambahkan **Authorized redirect URIs**: `http://localhost:3000/api/auth/google/callback` (development) dan `https://<domain-production>/api/auth/google/callback` (production).
+6. Isi `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, dan `FRONTEND_URL` di `.env` backend. Client secret tidak boleh diletakkan di frontend.
+7. Jalankan migration database: `pnpm exec prisma migrate deploy`.
+
+Callback OAuth melewati origin frontend (`/api/auth/google/callback`) yang di-rewrite Next.js ke backend, sehingga cookie `httpOnly` sesi tetap tersimpan pada origin aplikasi.
+
 ## Project setup
 
 ```bash

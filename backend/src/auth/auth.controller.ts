@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Post,
   Put,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -15,12 +16,15 @@ import type { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { ResendOtpDto } from './dto/resend-otp.dto.js';
+import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import {
   ForgotPasswordDto,
   ResetPasswordDto,
 } from './dto/password-reset.dto.js';
 import { UpdateBusinessProfileDto } from './dto/business-profile.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
+import { GoogleOAuthFlowError } from './google-oauth.service.js';
 
 type AuthenticatedRequest = Request & {
   user: {
@@ -28,6 +32,9 @@ type AuthenticatedRequest = Request & {
     email: string;
   };
 };
+
+const OAUTH_STATE_COOKIE = 'oauth_state';
+const OAUTH_STATE_MAX_AGE_MS = 10 * 60 * 1000;
 
 @Controller('auth')
 export class AuthController {
@@ -45,21 +52,21 @@ export class AuthController {
     };
   }
 
+  private getOAuthStateCookieOptions() {
+    return {
+      ...this.getCookieOptions(),
+      maxAge: OAUTH_STATE_MAX_AGE_MS,
+    };
+  }
+
+  private getClientIp(request: Request): string {
+    return request.ip || request.socket?.remoteAddress || 'unknown';
+  }
+
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
-  async register(
-    @Body() dto: RegisterDto,
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    const result = await this.authService.register(dto);
-
-    response.cookie(
-      'access_token',
-      result.accessToken,
-      this.getCookieOptions(),
-    );
-
-    return result.user;
+  register(@Body() dto: RegisterDto, @Req() request: Request) {
+    return this.authService.register(dto, this.getClientIp(request));
   }
 
   @Post('login')
@@ -70,6 +77,10 @@ export class AuthController {
   ) {
     const result = await this.authService.login(dto);
 
+    if ('requiresEmailVerification' in result) {
+      return result;
+    }
+
     response.cookie(
       'access_token',
       result.accessToken,
@@ -79,6 +90,92 @@ export class AuthController {
     return {
       user: result.user,
     };
+  }
+
+  @Post('verify-email')
+  @HttpCode(HttpStatus.OK)
+  async verifyEmail(
+    @Body() dto: VerifyEmailDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.authService.verifyEmail(
+      dto,
+      this.getClientIp(request),
+    );
+
+    response.cookie(
+      'access_token',
+      result.accessToken,
+      this.getCookieOptions(),
+    );
+
+    return {
+      user: result.user,
+    };
+  }
+
+  @Post('resend-otp')
+  @HttpCode(HttpStatus.OK)
+  resendOtp(@Body() dto: ResendOtpDto, @Req() request: Request) {
+    return this.authService.resendOtp(dto, this.getClientIp(request));
+  }
+
+  @Get('google')
+  async googleAuth(
+    @Query('mode') mode: string | undefined,
+    @Res() response: Response,
+  ) {
+    try {
+      const request = await this.authService.startGoogleAuth(mode);
+
+      response.cookie(
+        OAUTH_STATE_COOKIE,
+        request.state,
+        this.getOAuthStateCookieOptions(),
+      );
+      response.redirect(request.authUrl);
+    } catch (error: unknown) {
+      const code =
+        error instanceof GoogleOAuthFlowError ? error.code : 'oauth_failed';
+      response.clearCookie(OAUTH_STATE_COOKIE, this.getCookieOptions());
+      response.redirect(
+        `${this.authService.getFrontendUrl()}/auth?mode=${
+          mode === 'register' ? 'register' : 'login'
+        }&error=${encodeURIComponent(code)}`,
+      );
+    }
+  }
+
+  @Get('google/callback')
+  async googleCallback(
+    @Query('code') code: string | undefined,
+    @Query('state') state: string | undefined,
+    @Query('error') error: string | undefined,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    const cookies = request.cookies as Record<string, string> | undefined;
+    const cookieState = cookies?.[OAUTH_STATE_COOKIE];
+
+    response.clearCookie(OAUTH_STATE_COOKIE, this.getCookieOptions());
+
+    const result = await this.authService.handleGoogleCallback({
+      code,
+      state,
+      error,
+      cookieState,
+    });
+
+    if (result.accessToken) {
+      response.cookie(
+        'access_token',
+        result.accessToken,
+        this.getCookieOptions(),
+      );
+    }
+
+    response.redirect(result.redirectUrl);
   }
 
   @Post('forgot-password')

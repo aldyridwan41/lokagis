@@ -17,7 +17,10 @@ import {
   me,
   type AuthenticatedUser,
 } from "@/lib/api/auth";
-import { syncLegacyBusinessProfile } from "@/lib/legacy-business-profile";
+import {
+  archiveLegacyBusinessProfile,
+  syncLegacyBusinessProfile,
+} from "@/lib/legacy-business-profile";
 
 type ProtectedShellProps = {
   children: ReactNode;
@@ -53,6 +56,21 @@ export default function ProtectedShell({
     void (async () => {
       try {
         const response = await me();
+
+        if (typeof window !== "undefined") {
+          const params = new URLSearchParams(window.location.search);
+          if (params.get("newAccount") === "1") {
+            archiveLegacyBusinessProfile();
+            params.delete("newAccount");
+            const query = params.toString();
+            window.history.replaceState(
+              {},
+              "",
+              `${window.location.pathname}${query ? `?${query}` : ""}`,
+            );
+          }
+        }
+
         const { user: syncedUser } = await syncLegacyBusinessProfile(
           response.user,
         );

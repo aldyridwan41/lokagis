@@ -5,6 +5,10 @@ import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtStrategy } from './jwt.strategy.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
+import { MailService } from './mail.service.js';
+import { EmailOtpService } from './email-otp.service.js';
+import { AuthRateLimitService } from './auth-rate-limit.service.js';
+import { GoogleOAuthService } from './google-oauth.service.js';
 
 type JwtExpiresIn = `${number}${'ms' | 's' | 'm' | 'h' | 'd' | 'w' | 'y'}`;
 
@@ -16,8 +20,9 @@ type JwtExpiresIn = `${number}${'ms' | 's' | 'm' | 'h' | 'd' | 'w' | 'y'}`;
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
         const secret = configService.getOrThrow<string>('JWT_SECRET');
-        const expiresIn =
-          configService.getOrThrow<string>('JWT_EXPIRES_IN') as JwtExpiresIn;
+        const expiresIn = configService.getOrThrow<string>(
+          'JWT_EXPIRES_IN',
+        ) as JwtExpiresIn;
 
         return {
           secret,
@@ -29,6 +34,14 @@ type JwtExpiresIn = `${number}${'ms' | 's' | 'm' | 'h' | 'd' | 'w' | 'y'}`;
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, JwtAuthGuard],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    JwtAuthGuard,
+    MailService,
+    EmailOtpService,
+    AuthRateLimitService,
+    GoogleOAuthService,
+  ],
 })
 export class AuthModule {}

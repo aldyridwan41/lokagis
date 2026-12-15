@@ -1,11 +1,12 @@
+import Link from "next/link";
 import AuthCard from "@/components/auth-card";
 
 interface AuthPageProps {
-  searchParams: Promise<{ mode?: string }>;
+  searchParams: Promise<{ mode?: string; error?: string }>;
 }
 
 export default async function AuthPage({ searchParams }: AuthPageProps) {
-  const { mode } = await searchParams;
+  const { mode, error } = await searchParams;
   const defaultMode = mode === "register" ? "register" : "login";
 
   return (
@@ -38,7 +39,7 @@ export default async function AuthPage({ searchParams }: AuthPageProps) {
 
       {/* Navigation */}
       <nav className="relative z-10 flex items-center justify-between w-full px-6 py-6 md:px-16">
-        <a
+        <Link
           href="/"
           className="flex items-center gap-2.5 text-white cursor-pointer group"
         >
@@ -60,7 +61,7 @@ export default async function AuthPage({ searchParams }: AuthPageProps) {
           <span className="font-medium tracking-wide text-sm text-white/60 group-hover:text-white transition-colors">
             Kembali
           </span>
-        </a>
+        </Link>
         <span className="font-medium tracking-wide text-sm text-white/80">
           LokaGIS
         </span>
@@ -68,7 +69,7 @@ export default async function AuthPage({ searchParams }: AuthPageProps) {
 
       {/* Auth Card */}
       <main className="relative z-10 flex items-center justify-center px-4 pb-16 -mt-8 min-h-[calc(100vh-5rem)]">
-        <AuthCard defaultMode={defaultMode} />
+        <AuthCard defaultMode={defaultMode} initialError={error} />
       </main>
     </>
   );
