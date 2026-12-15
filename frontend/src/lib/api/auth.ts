@@ -11,12 +11,24 @@ type LoginPayload = {
   password: string;
 };
 
-type PublicUser = {
+export type BusinessProfile = {
+  namaUsaha: string;
+  alamatUsaha: string;
+  kecamatanUsaha: string;
+  belumMemilikiLokasi: boolean;
+};
+
+export type AuthenticatedUser = {
   id: string;
   fullName: string;
   email: string;
   plan: string;
+  hasCompletedBusinessProfile: boolean;
+  businessProfile: BusinessProfile | null;
+  createdAt?: string;
 };
+
+type PublicUser = AuthenticatedUser;
 
 type RegisterResponse = PublicUser & {
   createdAt: string;
@@ -28,10 +40,12 @@ type LoginResponse = {
 
 type MeResponse = {
   authenticated: true;
-  user: {
-    userId: string;
-    email: string;
-  };
+  user: AuthenticatedUser;
+};
+
+export type BusinessProfileResponse = {
+  hasCompletedBusinessProfile: boolean;
+  profile: BusinessProfile | null;
 };
 
 type LogoutResponse = {
@@ -125,6 +139,36 @@ export async function me(): Promise<MeResponse> {
 
   if (!res.ok) {
     const message = await parseErrorResponse(res, "Gagal memeriksa sesi");
+    throw new AuthApiError(message, res.status);
+  }
+
+  return res.json();
+}
+
+export async function getBusinessProfile(): Promise<BusinessProfileResponse> {
+  const res = await request("/auth/profile", {
+    method: "GET",
+  });
+
+  if (!res.ok) {
+    const message = await parseErrorResponse(res, "Gagal memuat profil usaha");
+    throw new AuthApiError(message, res.status);
+  }
+
+  return res.json();
+}
+
+export async function updateBusinessProfile(
+  payload: BusinessProfile,
+): Promise<BusinessProfileResponse> {
+  const res = await request("/auth/profile", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const message = await parseErrorResponse(res, "Gagal menyimpan profil usaha");
     throw new AuthApiError(message, res.status);
   }
 

@@ -11,7 +11,30 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import * as argon2 from 'argon2';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
-import { LocalAuthStore, type LocalUserRecord } from './local-auth.store.js';
+import { UpdateBusinessProfileDto } from './dto/business-profile.dto.js';
+import {
+  LocalAuthStore,
+  type LocalBusinessProfileRecord,
+} from './local-auth.store.js';
+
+type PublicUserInput = {
+  id: string;
+  fullName: string;
+  email: string;
+  plan: string;
+  hasCompletedBusinessProfile?: boolean;
+  businessProfile?: {
+    namaUsaha: string;
+    alamatUsaha: string;
+    kecamatanUsaha: string;
+    belumMemilikiLokasi: boolean;
+  } | null;
+  createdAt?: Date | string;
+};
+
+type SessionUserInput = PublicUserInput & {
+  passwordHash: string;
+};
 
 @Injectable()
 export class AuthService {
@@ -47,6 +70,9 @@ export class AuthService {
           email,
           passwordHash,
         },
+        include: {
+          businessProfile: true,
+        },
       });
 
       return this.createSessionResult(user);
@@ -61,7 +87,11 @@ export class AuthService {
         this.logger.warn(
           'Database auth tidak tersedia. Menggunakan penyimpanan akun lokal development.',
         );
-        const user = await this.localStore.create({ fullName, email, passwordHash });
+        const user = await this.localStore.create({
+          fullName,
+          email,
+          passwordHash,
+        });
         return this.createSessionResult(user);
       }
 
@@ -72,10 +102,13 @@ export class AuthService {
   async login(dto: LoginDto) {
     const email = dto.email.trim().toLowerCase();
 
-    let user: LocalUserRecord | Awaited<ReturnType<typeof this.prisma.user.findUnique>>;
+    let user: SessionUserInput | null;
 
     try {
-      user = await this.prisma.user.findUnique({ where: { email } });
+      user = await this.prisma.user.findUnique({
+        where: { email },
+        include: { businessProfile: true },
+      });
     } catch (error: unknown) {
       if (!this.shouldUseLocalFallback(error)) throw error;
 
@@ -89,13 +122,158 @@ export class AuthService {
       throw new UnauthorizedException('Email atau password salah');
     }
 
-    const isPasswordValid = await argon2.verify(user.passwordHash, dto.password);
+    const isPasswordValid = await argon2.verify(
+      user.passwordHash,
+      dto.password,
+    );
 
     if (!isPasswordValid) {
       throw new UnauthorizedException('Email atau password salah');
     }
 
     return this.createSessionResult(user);
+  }
+
+  async getMe(userId: string) {
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          plan: true,
+          hasCompletedBusinessProfile: true,
+          createdAt: true,
+          businessProfile: {
+            select: {
+              namaUsaha: true,
+              alamatUsaha: true,
+              kecamatanUsaha: true,
+              belumMemilikiLokasi: true,
+            },
+          },
+        },
+      });
+
+      if (!user) {
+        throw new UnauthorizedException('Sesi login tidak valid');
+      }
+
+      return {
+        authenticated: true as const,
+        user: this.toPublicUser(user),
+      };
+    } catch (error: unknown) {
+      if (error instanceof UnauthorizedException) throw error;
+      if (!this.shouldUseLocalFallback(error)) throw error;
+
+      const user = await this.localStore.findById(userId);
+      if (!user) {
+        throw new UnauthorizedException('Sesi login tidak valid');
+      }
+
+      return {
+        authenticated: true as const,
+        user: this.toPublicUser(user),
+      };
+    }
+  }
+
+  async getBusinessProfile(userId: string) {
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          hasCompletedBusinessProfile: true,
+          businessProfile: {
+            select: {
+              namaUsaha: true,
+              alamatUsaha: true,
+              kecamatanUsaha: true,
+              belumMemilikiLokasi: true,
+            },
+          },
+        },
+      });
+
+      if (!user) {
+        throw new UnauthorizedException('Sesi login tidak valid');
+      }
+
+      return {
+        hasCompletedBusinessProfile: Boolean(user.hasCompletedBusinessProfile),
+        profile: user.businessProfile,
+      };
+    } catch (error: unknown) {
+      if (error instanceof UnauthorizedException) throw error;
+      if (!this.shouldUseLocalFallback(error)) throw error;
+
+      const user = await this.localStore.findById(userId);
+      if (!user) {
+        throw new UnauthorizedException('Sesi login tidak valid');
+      }
+
+      return {
+        hasCompletedBusinessProfile: Boolean(user.hasCompletedBusinessProfile),
+        profile: user.businessProfile ?? null,
+      };
+    }
+  }
+
+  async updateBusinessProfile(userId: string, dto: UpdateBusinessProfileDto) {
+    const profile = this.normalizeBusinessProfile(dto);
+
+    try {
+      const existingUser = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true },
+      });
+
+      if (!existingUser) {
+        throw new UnauthorizedException('Sesi login tidak valid');
+      }
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.businessProfile.upsert({
+          where: { userId },
+          create: {
+            userId,
+            ...profile,
+          },
+          update: profile,
+        });
+
+        await tx.user.update({
+          where: { id: userId },
+          data: { hasCompletedBusinessProfile: true },
+        });
+      });
+
+      return {
+        hasCompletedBusinessProfile: true,
+        profile,
+      };
+    } catch (error: unknown) {
+      if (
+        error instanceof BadRequestException ||
+        error instanceof UnauthorizedException
+      ) {
+        throw error;
+      }
+
+      if (!this.shouldUseLocalFallback(error)) throw error;
+
+      const user = await this.localStore.saveBusinessProfile(userId, profile);
+      if (!user) {
+        throw new UnauthorizedException('Sesi login tidak valid');
+      }
+
+      return {
+        hasCompletedBusinessProfile: true,
+        profile,
+      };
+    }
   }
 
   async forgotPassword(rawEmail: string) {
@@ -120,7 +298,9 @@ export class AuthService {
 
     if (!resetRequest || resetRequest.expiresAt < Date.now()) {
       this.passwordResetTokens.delete(token);
-      throw new BadRequestException('Tautan reset tidak valid atau sudah kedaluwarsa');
+      throw new BadRequestException(
+        'Tautan reset tidak valid atau sudah kedaluwarsa',
+      );
     }
 
     const passwordHash = await argon2.hash(password);
@@ -142,6 +322,40 @@ export class AuthService {
     return { success: true, message: 'Kata sandi berhasil diperbarui' };
   }
 
+  private normalizeBusinessProfile(
+    dto: UpdateBusinessProfileDto,
+  ): LocalBusinessProfileRecord {
+    const namaUsaha = dto.namaUsaha?.trim() ?? '';
+    const alamatUsaha = dto.alamatUsaha?.trim() ?? '';
+    const kecamatanUsaha = dto.kecamatanUsaha?.trim() ?? '';
+
+    if (!dto.belumMemilikiLokasi) {
+      if (!namaUsaha) {
+        throw new BadRequestException('Nama usaha wajib diisi');
+      }
+      if (!alamatUsaha) {
+        throw new BadRequestException('Alamat usaha wajib diisi');
+      }
+      if (!kecamatanUsaha) {
+        throw new BadRequestException('Kecamatan usaha wajib diisi');
+      }
+
+      return {
+        namaUsaha,
+        alamatUsaha,
+        kecamatanUsaha,
+        belumMemilikiLokasi: false,
+      };
+    }
+
+    return {
+      namaUsaha: namaUsaha || 'Usaha Kuliner Baru',
+      alamatUsaha: alamatUsaha || 'Belum Memiliki Lokasi Usaha',
+      kecamatanUsaha: kecamatanUsaha || 'Belum Ditentukan',
+      belumMemilikiLokasi: true,
+    };
+  }
+
   private async findPasswordResetProvider(
     email: string,
   ): Promise<'database' | 'local' | null> {
@@ -159,8 +373,13 @@ export class AuthService {
   }
 
   private passwordResetResponse(resetToken?: string) {
-    const response: { message: string; resetToken?: string; development?: boolean } = {
-      message: 'Jika email terdaftar, instruksi reset kata sandi telah disiapkan.',
+    const response: {
+      message: string;
+      resetToken?: string;
+      development?: boolean;
+    } = {
+      message:
+        'Jika email terdaftar, instruksi reset kata sandi telah disiapkan.',
     };
 
     if (
@@ -182,24 +401,36 @@ export class AuthService {
     }
   }
 
-  private async createSessionResult(user: {
-    id: string;
-    fullName: string;
-    email: string;
-    plan: string;
-    createdAt?: Date | string;
-  }) {
-    const accessToken = await this.jwtService.signAsync({ sub: user.id, email: user.email });
+  private toPublicUser(user: PublicUserInput) {
+    const profile = user.businessProfile
+      ? {
+          namaUsaha: user.businessProfile.namaUsaha,
+          alamatUsaha: user.businessProfile.alamatUsaha,
+          kecamatanUsaha: user.businessProfile.kecamatanUsaha,
+          belumMemilikiLokasi: user.businessProfile.belumMemilikiLokasi,
+        }
+      : null;
+
+    return {
+      id: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      plan: user.plan,
+      hasCompletedBusinessProfile: Boolean(user.hasCompletedBusinessProfile),
+      businessProfile: profile,
+      ...(user.createdAt ? { createdAt: user.createdAt } : {}),
+    };
+  }
+
+  private async createSessionResult(user: SessionUserInput) {
+    const accessToken = await this.jwtService.signAsync({
+      sub: user.id,
+      email: user.email,
+    });
 
     return {
       accessToken,
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        email: user.email,
-        plan: user.plan,
-        ...(user.createdAt ? { createdAt: user.createdAt } : {}),
-      },
+      user: this.toPublicUser(user),
     };
   }
 
@@ -215,7 +446,9 @@ export class AuthService {
     const code = this.getErrorCode(error);
     if (code && /^P10\d{2}$/.test(code)) return true;
 
-    return /(tenant\/user|ENOTFOUND|ECONNREFUSED|EACCES|database|connect|timeout|closed|terminated)/i.test(message);
+    return /(tenant\/user|ENOTFOUND|ECONNREFUSED|EACCES|database|connect|timeout|closed|terminated)/i.test(
+      message,
+    );
   }
 
   private getErrorCode(error: unknown): string | undefined {

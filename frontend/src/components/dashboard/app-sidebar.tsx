@@ -3,16 +3,13 @@
 import { useState, useEffect } from "react";
 import {
   BarChart3,
-  Briefcase,
   ChevronLeft,
   ChevronRight,
   Info,
-  LayoutDashboard,
   Loader2,
   LogOut,
   Map,
   Scale,
-  Sparkles,
   User,
 } from "lucide-react";
 import Link from "next/link";
@@ -34,14 +31,7 @@ type AppSidebarProps = {
   onLogout: () => void;
 };
 
-// Tab yang menggunakan link navigasi (bukan scroll)
-const LINK_TABS: TabKey[] = ["profilUsaha"];
-const TAB_ROUTES: Partial<Record<TabKey, string>> = {
-  profilUsaha: "/dashboard/profil-usaha",
-};
-
 const navItems = [
-  { key: "profilUsaha" as TabKey, label: "Profil Usaha", icon: Briefcase },
   { key: "peta" as TabKey, label: "Peta Potensi", icon: Map },
   { key: "ranking" as TabKey, label: "Ranking Kecamatan", icon: BarChart3 },
   { key: "bandingkan" as TabKey, label: "Bandingkan Wilayah", icon: Scale },
@@ -50,7 +40,7 @@ const navItems = [
 ];
 
 export default function AppSidebar({
-  activeTab = "profilUsaha",
+  activeTab = "peta",
   onTabChange = () => {},
   isLoggingOut,
   onLogout,
@@ -124,31 +114,7 @@ export default function AppSidebar({
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.key;
-              const isLinkTab = LINK_TABS.includes(item.key);
-              const route = TAB_ROUTES[item.key];
 
-              // Jika tab adalah link navigasi, gunakan Link
-              if (isLinkTab && route) {
-                return (
-                  <Link
-                    key={item.key}
-                    href={route}
-                    title={collapsed ? item.label : undefined}
-                    className={cn(
-                      "flex items-center gap-3 rounded-2xl border transition-all no-underline",
-                      collapsed ? "justify-center px-2 py-3" : "w-full px-3.5 py-3 text-sm font-medium text-left",
-                      isActive
-                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.15)]"
-                        : "border-transparent text-white/65 hover:border-white/10 hover:bg-white/[0.03] hover:text-white",
-                    )}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    {!collapsed && <span>{item.label}</span>}
-                  </Link>
-                );
-              }
-
-              // Untuk tab lainnya, gunakan button dengan scroll
               return (
                 <button
                   key={item.key}
@@ -170,8 +136,23 @@ export default function AppSidebar({
           </div>
         </nav>
 
-        {/* Footer Logout */}
-        <div className={cn("border-t border-white/10", collapsed ? "p-2" : "p-4")}>
+        {/* Footer: Profil & Logout */}
+        <div className={cn("border-t border-white/10 space-y-2", collapsed ? "p-2" : "p-4")}>
+          <Link
+            href="/dashboard/profil-usaha"
+            title={collapsed ? "Profil" : undefined}
+            className={cn(
+              "flex items-center gap-3 rounded-2xl border transition-all no-underline",
+              collapsed ? "justify-center px-2 py-3" : "w-full px-3.5 py-3 text-sm font-medium",
+              activeTab === "profilUsaha"
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.15)]"
+                : "border-transparent text-white/65 hover:border-white/10 hover:bg-white/[0.03] hover:text-white",
+            )}
+          >
+            <User className="h-4 w-4 shrink-0" />
+            {!collapsed && <span>Profil</span>}
+          </Link>
+
           <button
             type="button"
             onClick={onLogout}

@@ -4,6 +4,10 @@ import { useState } from "react";
 import { Globe, Mail, Lock, Eye, EyeOff, Loader2, User } from "lucide-react";
 import { toast } from "sonner";
 import { AuthApiError, login, register } from "@/lib/api/auth";
+import {
+  archiveLegacyBusinessProfile,
+  syncLegacyBusinessProfile,
+} from "@/lib/legacy-business-profile";
 import { cn } from "@/lib/utils";
 import ForgotPasswordDialog from "@/components/forgot-password-dialog";
 
@@ -112,21 +116,32 @@ export default function AuthCard({ defaultMode = "login" }: AuthCardProps) {
 
     try {
       if (isLogin) {
-        await login({
+        const response = await login({
           email: email.trim(),
           password,
         });
-        toast.success("Login berhasil. Selamat datang di LokaGIS.");
+        const { user: resolvedUser, migrated } =
+          await syncLegacyBusinessProfile(response.user);
+        if (migrated) {
+          toast.success("Profil usaha Anda berhasil disinkronkan.");
+        } else {
+          toast.success("Login berhasil. Selamat datang di LokaGIS.");
+        }
+        window.location.href = resolvedUser.hasCompletedBusinessProfile
+          ? "/dashboard"
+          : "/dashboard/profil-usaha";
       } else {
-        await register({
+        const response = await register({
           fullName: namaLengkap.trim(),
           email: email.trim(),
           password,
         });
+        archiveLegacyBusinessProfile();
         toast.success("Pendaftaran berhasil. Akun kamu sudah dibuat.");
+        window.location.href = response.hasCompletedBusinessProfile
+          ? "/dashboard"
+          : "/dashboard/profil-usaha";
       }
-
-      window.location.href = "/dashboard/profil-usaha";
     } catch (error) {
       if (error instanceof AuthApiError) {
         if (!isLogin && error.status === 409) {

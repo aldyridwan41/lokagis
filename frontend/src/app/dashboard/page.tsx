@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   BarChart3,
   Briefcase,
@@ -21,7 +21,7 @@ import {
 
 import dynamic from "next/dynamic";
 
-import ProtectedShell from "@/components/dashboard/protected-shell";
+import ProtectedShell, { useAuthUser } from "@/components/dashboard/protected-shell";
 import AppSidebar, { type TabKey } from "@/components/dashboard/app-sidebar";
 import RankingChart from "@/components/dashboard/ranking-chart";
 import ProfilToast from "@/components/dashboard/profil-toast";
@@ -41,16 +41,23 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 export default function DashboardWorkspace() {
+  return (
+    <ProtectedShell requireCompletedProfile>
+      <DashboardContent />
+    </ProtectedShell>
+  );
+}
+
+function DashboardContent() {
   const router = useRouter();
+  const { user } = useAuthUser();
+  const profileComplete = user.hasCompletedBusinessProfile;
   const [activeTab, setActiveTab] = useState<TabKey>("peta");
   const [overview, setOverview] = useState<OverviewResponsePayload | null>(null);
   const [selectedKecamatan, setSelectedKecamatan] = useState<KecamatanRankItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [profileChecked, setProfileChecked] = useState(false);
-  const [profileComplete, setProfileComplete] = useState(false);
-  const toastShownRef = useRef(false);
 
   // Bandingkan Wilayah State
   const [compareKec1, setCompareKec1] = useState<string>("");
@@ -58,41 +65,7 @@ export default function DashboardWorkspace() {
 
   // Map Layer State (Default true once profile is completed per PRD)
   const [isPotentialLayerActive, setIsPotentialLayerActive] = useState<boolean>(true);
-  const [isBelumMemilikiLokasiUser, setIsBelumMemilikiLokasiUser] = useState<boolean>(false);
-  const [userKecamatanUsahaName, setUserKecamatanUsahaName] = useState<string>("");
-
-  // Cek profil usaha & Pengalihan Wajib
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("lokagis_profil_usaha");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (
-          parsed.belumMemilikiLokasi ||
-          (parsed.namaUsaha?.trim() && parsed.alamatUsaha?.trim() && parsed.kecamatanUsaha?.trim())
-        ) {
-          setProfileComplete(true);
-          setIsBelumMemilikiLokasiUser(Boolean(parsed.belumMemilikiLokasi));
-          setUserKecamatanUsahaName(parsed.kecamatanUsaha || "");
-        } else {
-          setProfileComplete(false);
-        }
-      } else {
-        setProfileComplete(false);
-      }
-    } catch {
-      setProfileComplete(false);
-    } finally {
-      setProfileChecked(true);
-    }
-  }, []);
-
-  // Wajib selesaikan profil usaha sebelum masuk Peta Potensi (PRD Requirement)
-  useEffect(() => {
-    if (profileChecked && !profileComplete) {
-      router.replace("/dashboard/profil-usaha");
-    }
-  }, [profileChecked, profileComplete, router]);
+  const isBelumMemilikiLokasiUser = user.businessProfile?.belumMemilikiLokasi ?? false;
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -120,23 +93,15 @@ export default function DashboardWorkspace() {
   // Set highlight/fokus kecamatan usaha jika user sudah memiliki lokasi
   useEffect(() => {
     if (!profileComplete || !overview?.ranking || overview.ranking.length === 0) return;
-    try {
-      const saved = localStorage.getItem("lokagis_profil_usaha");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (!parsed.belumMemilikiLokasi && parsed.kecamatanUsaha) {
-          const found = overview.ranking.find(
-            (r) => r.nama.toLowerCase() === parsed.kecamatanUsaha.toLowerCase()
-          );
-          if (found) {
-            setSelectedKecamatan(found);
-          }
-        }
-      }
-    } catch {
-      // ignore
+    const profile = user.businessProfile;
+    if (!profile || profile.belumMemilikiLokasi || !profile.kecamatanUsaha) return;
+    const found = overview.ranking.find(
+      (r) => r.nama.toLowerCase() === profile.kecamatanUsaha.toLowerCase()
+    );
+    if (found) {
+      setSelectedKecamatan(found);
     }
-  }, [profileComplete, overview]);
+  }, [profileComplete, overview, user.businessProfile]);
 
   const handleTabChange = useCallback((tab: TabKey) => {
     setActiveTab(tab);
@@ -195,10 +160,9 @@ export default function DashboardWorkspace() {
   const k2Data = ranking.find((r) => r.nama === compareKec2);
 
   // Tampilkan error state jika gagal memuat data
-  if (!loading && error && profileChecked) {
+  if (!loading && error) {
     return (
-      <ProtectedShell>
-        <div className="relative flex min-h-screen bg-[#070b11] text-white">
+      <div className="relative flex min-h-screen flex-col bg-[#070b11] text-white lg:flex-row">
           <AppSidebar
             activeTab={activeTab}
             onTabChange={handleTabChange}
@@ -226,38 +190,12 @@ export default function DashboardWorkspace() {
               </div>
             </div>
           </main>
-        </div>
-      </ProtectedShell>
-    );
-  }
-
-  // Jangan render konten sebelum pengecekan profil selesai
-  if (!profileChecked) {
-    return (
-      <ProtectedShell>
-        <div className="relative flex min-h-screen bg-[#070b11] text-white">
-          <AppSidebar
-            activeTab={activeTab}
-            onTabChange={handleTabChange}
-            isLoggingOut={isLoggingOut}
-            onLogout={() => void handleLogout()}
-          />
-          <main className="min-w-0 max-w-full flex-1 overflow-x-hidden p-6 lg:p-8">
-            <div className="flex h-[60vh] items-center justify-center">
-              <div className="text-center space-y-3">
-                <div className="h-8 w-8 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin mx-auto" />
-                <p className="text-sm text-white/50">Memeriksa profil usaha...</p>
-              </div>
-            </div>
-          </main>
-        </div>
-      </ProtectedShell>
+      </div>
     );
   }
 
   return (
-    <ProtectedShell>
-      <div className="relative flex min-h-screen bg-[#070b11] text-white">
+    <div className="relative flex min-h-screen flex-col bg-[#070b11] text-white lg:flex-row">
         <ProfilToast />
         {/* Fixed Left Sidebar */}
         <AppSidebar
@@ -606,7 +544,6 @@ export default function DashboardWorkspace() {
             </div>
           </section>
         </main>
-      </div>
-    </ProtectedShell>
+    </div>
   );
 }

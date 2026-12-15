@@ -11,14 +11,15 @@ import {
   Info,
   ShieldAlert,
   Search,
+  Loader2,
 } from "lucide-react";
 
-import ProtectedShell from "@/components/dashboard/protected-shell";
+import ProtectedShell, { useAuthUser } from "@/components/dashboard/protected-shell";
 import AppSidebar, { type TabKey } from "@/components/dashboard/app-sidebar";
 
 import { getMarketPotentialOverview } from "@/lib/api/market-potential";
 import type { KecamatanRankItem } from "@/lib/types/analisis-pasar";
-import { logout } from "@/lib/api/auth";
+import { AuthApiError, logout, updateBusinessProfile } from "@/lib/api/auth";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -72,38 +73,32 @@ export function detectKecamatanFromAddress(alamat: string, availableKecamatans: 
 }
 
 export default function ProfilUsahaPage() {
+  return (
+    <ProtectedShell>
+      <ProfilUsahaContent />
+    </ProtectedShell>
+  );
+}
+
+function ProfilUsahaContent() {
   const router = useRouter();
+  const { user, setUser } = useAuthUser();
+  const isProfileComplete = user.hasCompletedBusinessProfile;
+  const storedProfile = user.businessProfile;
+
   const [activeTab, setActiveTab] = useState<TabKey>("profilUsaha");
   const [ranking, setRanking] = useState<KecamatanRankItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Opsi Mode Profil Usaha: "sudah" (Sudah memiliki lokasi) vs "belum" (Belum memiliki lokasi)
-  const [modeLokasi, setModeLokasi] = useState<"sudah" | "belum">("sudah");
+  const [modeLokasi, setModeLokasi] = useState<"sudah" | "belum">(
+    storedProfile?.belumMemilikiLokasi ? "belum" : "sudah"
+  );
 
   // Profil Usaha State
-  const [namaUsaha, setNamaUsaha] = useState<string>("");
-  const [alamatUsaha, setAlamatUsaha] = useState<string>("");
-
-  // Load Profil Usaha dari localStorage
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("lokagis_profil_usaha");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.belumMemilikiLokasi) {
-          setModeLokasi("belum");
-        } else {
-          setModeLokasi("sudah");
-        }
-        if (parsed.namaUsaha !== undefined) setNamaUsaha(parsed.namaUsaha);
-        if (parsed.alamatUsaha !== undefined) setAlamatUsaha(parsed.alamatUsaha);
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
+  const [namaUsaha, setNamaUsaha] = useState<string>(storedProfile?.namaUsaha ?? "");
+  const [alamatUsaha, setAlamatUsaha] = useState<string>(storedProfile?.alamatUsaha ?? "");
 
   useEffect(() => {
     async function loadData() {
@@ -113,11 +108,7 @@ export default function ProfilUsahaPage() {
           setRanking(data.ranking);
         }
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Gagal memuat data potensi pasar";
         console.error("Failed to load overview data:", err);
-        setError(message);
-      } finally {
-        setLoading(false);
       }
     }
     void loadData();
@@ -149,10 +140,12 @@ export default function ProfilUsahaPage() {
   }, [router]);
 
   // Handle Submit Form Profil Usaha Wajib
-  const handleSubmitProfil = (e?: React.FormEvent) => {
+  const handleSubmitProfil = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isSaving) return;
 
     const isBelum = modeLokasi === "belum";
+    const wasOnboarding = !user.hasCompletedBusinessProfile;
 
     if (!isBelum) {
       if (!namaUsaha.trim()) {
@@ -165,35 +158,51 @@ export default function ProfilUsahaPage() {
       }
     }
 
+    const finalKecamatan = isBelum
+      ? "Belum Ditentukan"
+      : (detectedKecamatan || availableKecamatanNames[0] || "Panakkukang");
+
+    const payload = {
+      namaUsaha: isBelum ? (namaUsaha.trim() || "Usaha Kuliner Baru") : namaUsaha.trim(),
+      alamatUsaha: isBelum ? "Belum Memiliki Lokasi Usaha" : alamatUsaha.trim(),
+      kecamatanUsaha: finalKecamatan,
+      belumMemilikiLokasi: isBelum,
+    };
+
+    setIsSaving(true);
+
     try {
-      const finalKecamatan = isBelum
-        ? "Belum Ditentukan"
-        : (detectedKecamatan || availableKecamatanNames[0] || "Panakkukang");
+      const result = await updateBusinessProfile(payload);
 
-      const dataToSave = {
-        namaUsaha: isBelum ? (namaUsaha.trim() || "Usaha Kuliner Baru") : namaUsaha.trim(),
-        alamatUsaha: isBelum ? "Belum Memiliki Lokasi Usaha" : alamatUsaha.trim(),
-        kecamatanUsaha: finalKecamatan,
-        belumMemilikiLokasi: isBelum,
-        profilLengkap: true,
-      };
+      setUser({
+        ...user,
+        hasCompletedBusinessProfile: result.hasCompletedBusinessProfile,
+        businessProfile: result.profile,
+      });
 
-      localStorage.setItem("lokagis_profil_usaha", JSON.stringify(dataToSave));
-      sessionStorage.removeItem("lokagis_profile_toast_shown");
+      if (!wasOnboarding) {
+        toast.success("Profil usaha berhasil diperbarui.");
+        return;
+      }
 
       if (!isBelum && detectedKecData) {
         toast.success(
-          `✓ Profil Disimpan! Alamat terdeteksi di Kecamatan ${detectedKecData.nama} (Potensi ${detectedKecData.kelas.toUpperCase()} • Skor ${detectedKecData.skor}/100). Mengarahkan ke peta...`
+          `✓ Profil Disimpan! Alamat terdeteksi di Kecamatan ${detectedKecData.nama} (Potensi ${detectedKecData.kelas.toUpperCase()} • Skor ${detectedKecData.skor}/100). Mengarahkan ke dashboard...`
         );
       } else {
-        toast.success("✓ Profil Disimpan. Membuka Peta Potensi Spasial...");
+        toast.success("✓ Profil Disimpan. Mengarahkan ke dashboard...");
       }
 
-      setTimeout(() => {
-        router.push("/dashboard");
-      }, 150);
-    } catch {
-      toast.error("Gagal menyimpan profil usaha.");
+      router.replace("/dashboard");
+    } catch (err) {
+      const message =
+        err instanceof AuthApiError
+          ? err.message
+          : "Gagal menyimpan profil usaha.";
+      toast.error(message);
+      console.error("Failed to save business profile:", err);
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -210,8 +219,7 @@ export default function ProfilUsahaPage() {
   }, [router]);
 
   return (
-    <ProtectedShell>
-      <div className="relative flex min-h-screen bg-[#070b11] text-white font-sans">
+    <div className="relative flex min-h-screen flex-col bg-[#070b11] text-white font-sans lg:flex-row">
         {/* Fixed Left Sidebar */}
         <AppSidebar
           activeTab={activeTab}
@@ -231,7 +239,7 @@ export default function ProfilUsahaPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-base sm:text-lg font-extrabold text-white">
-                    Pengisian Profil Usaha Wajib
+                    {isProfileComplete ? "Profil Usaha" : "Pengisian Profil Usaha Wajib"}
                   </h1>
                   <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-400">
                     Sistem Deteksi Alamat Otomatis
@@ -246,7 +254,7 @@ export default function ProfilUsahaPage() {
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold border bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Pengisian Wajib</span>
+                <span>{isProfileComplete ? "Profil Lengkap" : "Pengisian Wajib"}</span>
               </span>
             </div>
           </div>
@@ -365,7 +373,7 @@ export default function ProfilUsahaPage() {
                     </div>
 
                     {/* LIVE KECAMATAN DETECTION BADGE */}
-                    {alamatUsaha.trim() && (
+                    {alamatUsaha.trim() && detectedKecamatan && (
                       <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-4 flex items-center gap-3 animate-in fade-in duration-300">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
                           <Search className="h-4 w-4" />
@@ -403,10 +411,24 @@ export default function ProfilUsahaPage() {
                 <div className="pt-4 border-t border-white/10 flex justify-end">
                   <button
                     type="submit"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 px-8 py-3.5 text-xs font-extrabold text-[#03110b] hover:from-emerald-400 hover:to-teal-300 transition-all cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.3)] active:scale-95"
+                    disabled={isSaving}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 px-8 py-3.5 text-xs font-extrabold text-[#03110b] hover:from-emerald-400 hover:to-teal-300 transition-all cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.3)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    <span>Simpan Profil & Langsung ke Peta Kecamatan</span>
-                    <ArrowRight className="h-4 w-4" />
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Menyimpan...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          {isProfileComplete
+                            ? "Simpan Perubahan"
+                            : "Simpan Profil & Masuk ke Dashboard"}
+                        </span>
+                        <ArrowRight className="h-4 w-4" />
+                      </>
+                    )}
                   </button>
                 </div>
               </form>
@@ -477,7 +499,6 @@ export default function ProfilUsahaPage() {
             </div>
           </div>
         </main>
-      </div>
-    </ProtectedShell>
+    </div>
   );
 }
