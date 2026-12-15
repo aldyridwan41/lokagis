@@ -1,37 +1,76 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { AuthApiError, logout, me } from "@/lib/api/auth";
+import {
+  AuthApiError,
+  me,
+  type AuthenticatedUser,
+} from "@/lib/api/auth";
+import { syncLegacyBusinessProfile } from "@/lib/legacy-business-profile";
 
 type ProtectedShellProps = {
   children: ReactNode;
+  requireCompletedProfile?: boolean;
 };
 
-export default function ProtectedShell({ children }: ProtectedShellProps) {
+type AuthContextValue = {
+  user: AuthenticatedUser;
+  setUser: (user: AuthenticatedUser) => void;
+  refreshUser: () => Promise<AuthenticatedUser>;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function useAuthUser(): AuthContextValue {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error("useAuthUser harus digunakan di dalam ProtectedShell");
+  }
+  return context;
+}
+
+export default function ProtectedShell({
+  children,
+  requireCompletedProfile = false,
+}: ProtectedShellProps) {
   const router = useRouter();
-  const [authStatus, setAuthStatus] = useState<"checking" | "authenticated">("checking");
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [user, setUser] = useState<AuthenticatedUser | null>(null);
 
   useEffect(() => {
     let isMounted = true;
 
     void (async () => {
       try {
-        await me();
+        const response = await me();
+        const { user: syncedUser } = await syncLegacyBusinessProfile(
+          response.user,
+        );
 
-        if (isMounted) {
-          setAuthStatus("authenticated");
-        }
-      } catch (error) {
-        if (error instanceof AuthApiError && error.status === 401) {
-          router.replace("/auth?mode=login");
+        if (!isMounted) return;
+
+        if (requireCompletedProfile && !syncedUser.hasCompletedBusinessProfile) {
+          router.replace("/dashboard/profil-usaha");
           return;
         }
 
-        toast.error("Sesi login tidak valid. Silakan masuk lagi.");
+        setUser(syncedUser);
+      } catch (error) {
+        if (!isMounted) return;
+
+        if (!(error instanceof AuthApiError && error.status === 401)) {
+          toast.error("Sesi login tidak valid. Silakan masuk lagi.");
+        }
         router.replace("/auth?mode=login");
       }
     })();
@@ -39,24 +78,20 @@ export default function ProtectedShell({ children }: ProtectedShellProps) {
     return () => {
       isMounted = false;
     };
-  }, [router]);
+  }, [router, requireCompletedProfile]);
 
-  const handleLogout = useCallback(async () => {
-    setIsLoggingOut(true);
+  const refreshUser = useCallback(async () => {
+    const response = await me();
+    setUser(response.user);
+    return response.user;
+  }, []);
 
-    try {
-      await logout();
-      toast.success("Logout berhasil.");
-    } catch (error) {
-      const message =
-        error instanceof AuthApiError ? error.message : "Gagal logout. Silakan coba lagi.";
-      toast.error(message);
-    } finally {
-      router.replace("/auth?mode=login");
-    }
-  }, [router]);
+  const contextValue = useMemo(
+    () => (user ? { user, setUser, refreshUser } : null),
+    [user, refreshUser],
+  );
 
-  if (authStatus === "checking") {
+  if (!user || !contextValue) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#070b11] px-6">
         <div className="text-center">
@@ -70,10 +105,12 @@ export default function ProtectedShell({ children }: ProtectedShellProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[#070b11] text-white">
-      <div className="fixed inset-0 -z-20 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.12),transparent_28%),radial-gradient(circle_at_bottom_right,rgba(59,130,246,0.1),transparent_24%),#070b11]" />
-      <div className="fixed inset-0 -z-10 opacity-[0.025]" style={{ backgroundImage: "repeating-linear-gradient(45deg, #ffffff 0, #ffffff 1px, transparent 1px, transparent 14px)" }} />
-      {children}
-    </div>
+    <AuthContext.Provider value={contextValue}>
+      <div className="min-h-screen bg-[#070b11] text-white">
+        <div className="fixed inset-0 -z-20 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.12),transparent_28%),radial-gradient(circle_at_bottom_right,rgba(59,130,246,0.1),transparent_24%),#070b11]" />
+        <div className="fixed inset-0 -z-10 opacity-[0.025]" style={{ backgroundImage: "repeating-linear-gradient(45deg, #ffffff 0, #ffffff 1px, transparent 1px, transparent 14px)" }} />
+        {children}
+      </div>
+    </AuthContext.Provider>
   );
 }

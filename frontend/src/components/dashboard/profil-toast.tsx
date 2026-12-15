@@ -3,59 +3,28 @@
 import { useEffect, useState } from "react";
 import { Check, AlertCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useAuthUser } from "@/components/dashboard/protected-shell";
 
 export default function ProfilToast() {
   const router = useRouter();
+  const { user } = useAuthUser();
   const [visible, setVisible] = useState(false);
-  const [isComplete, setIsComplete] = useState(false);
+  const isComplete = user.hasCompletedBusinessProfile;
 
   useEffect(() => {
     // Pengecekan agar toast tidak muncul berulang saat pindah menu di session yang sama
     const alreadyShown = sessionStorage.getItem("lokagis_profile_toast_shown");
     if (alreadyShown) return;
 
-    // Status membaca data profil aktual, bukan hardcoded
-    try {
-      const saved = localStorage.getItem("lokagis_profil_usaha");
-      let complete = false;
+    setVisible(true);
+    sessionStorage.setItem("lokagis_profile_toast_shown", "true");
 
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.belumMemilikiLokasi) {
-          complete = true;
-        } else if (
-          parsed.namaUsaha &&
-          parsed.namaUsaha.trim() !== "" &&
-          parsed.alamatUsaha &&
-          parsed.alamatUsaha.trim() !== "" &&
-          parsed.kecamatanUsaha &&
-          parsed.kecamatanUsaha.trim() !== ""
-        ) {
-          complete = true;
-        }
-      }
+    // Auto-dismiss beberapa detik lalu menghilang (4 detik)
+    const timer = setTimeout(() => {
+      setVisible(false);
+    }, 4000);
 
-      setIsComplete(complete);
-      setVisible(true);
-      sessionStorage.setItem("lokagis_profile_toast_shown", "true");
-
-      // Auto-dismiss beberapa detik lalu menghilang (4 detik)
-      const timer = setTimeout(() => {
-        setVisible(false);
-      }, 4000);
-
-      return () => clearTimeout(timer);
-    } catch {
-      setIsComplete(false);
-      setVisible(true);
-      sessionStorage.setItem("lokagis_profile_toast_shown", "true");
-
-      const timer = setTimeout(() => {
-        setVisible(false);
-      }, 4000);
-
-      return () => clearTimeout(timer);
-    }
+    return () => clearTimeout(timer);
   }, []);
 
   if (!visible) return null;
