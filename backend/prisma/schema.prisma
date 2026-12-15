@@ -1,0 +1,93 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Wilayah (Kecamatan & Kelurahan) ──────────────────────────
+model Wilayah {
+  id       String  @id @default(uuid())
+  nama     String
+  tipe     String // "kecamatan" | "kelurahan"
+  parentId String? // ID kecamatan induk (null jika tipe = kecamatan)
+
+  // Data kependudukan & indikator (BPS / GIS)
+  jumlahPenduduk Int?
+  luasWilayahKm2 Float?
+  aksesibilitas  Float?
+
+  // Geometri JSON (FeatureCollection) dari PostGIS / file GeoJSON
+  geometri String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tipe])
+  @@index([parentId])
+  @@map("wilayah")
+}
+
+// ─── UMKM Kuliner ─────────────────────────────────────────────
+model UmkmKuliner {
+  id          String  @id @default(uuid())
+  namaUmkm    String
+  namaPemilik String?
+  nik         String?
+  alamat      String?
+  noHp        String?
+
+  kelurahanId String?
+  kecamatanId String?
+
+  // Koordinat
+  latitude  Float?
+  longitude Float?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([kelurahanId])
+  @@index([kecamatanId])
+  @@map("umkm_kuliner")
+}
+
+// ─── POI (Point of Interest) ──────────────────────────────────
+model Poi {
+  id       String @id @default(uuid())
+  nama     String
+  kategori String // "sekolah" | "pasar" | "kantor" | "ibadah" | "kesehatan" | "lainnya"
+
+  kelurahanId String?
+  kecamatanId String?
+
+  // Koordinat
+  latitude  Float?
+  longitude Float?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([kelurahanId])
+  @@index([kecamatanId])
+  @@index([kategori])
+  @@map("poi")
+}
+
+// ─── User ────────────────────────────────────────────────────
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  fullName     String
+  passwordHash String
+  plan         String   @default("free")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("users")
+}

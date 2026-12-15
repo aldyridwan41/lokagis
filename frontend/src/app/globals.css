@@ -1,0 +1,436 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-serif);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* LokaGIS landing palette */
+  --color-terra-bg: #0A1412;
+  --color-terra-ink: #F5F1E8;
+  --color-terra-amber: #E8A23D;
+  --color-terra-amber-deep: #B97A22;
+  --color-terra-teal: #3CA492;
+  --color-terra-teal-deep: #1B6659;
+}
+
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+/* Leaflet tooltip — dark theme */
+.kel-tooltip {
+  background: rgba(0, 0, 0, 0.75) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 6px !important;
+  padding: 4px 10px !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  color: rgba(255, 255, 255, 0.8) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4) !important;
+  backdrop-filter: blur(8px) !important;
+}
+.kel-tooltip::before {
+  border-top-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* Leaflet zoom control — dark theme */
+.leaflet-control-zoom {
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3) !important;
+}
+.leaflet-control-zoom a {
+  background: rgba(0, 0, 0, 0.6) !important;
+  color: rgba(255, 255, 255, 0.7) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+  font-size: 16px !important;
+  width: 32px !important;
+  height: 32px !important;
+  line-height: 32px !important;
+  transition: background 0.2s;
+}
+.leaflet-control-zoom a:hover {
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #fff !important;
+}
+
+/* Slide-in animation for panels */
+@keyframes slide-in-right {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(0); }
+}
+.animate-slide-in {
+  animation: slide-in-right 0.25s ease-out;
+}
+
+/* Slide-up animation for AI panel */
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.animate-slide-up {
+  animation: slide-up 0.2s ease-out;
+}
+
+/* Onboarding hint pill — muncul lembut lalu bob halus untuk menarik perhatian */
+@keyframes map-hint-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes map-hint-bob {
+  0%, 100% { transform: translateY(0); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 0 rgba(16, 185, 129, 0); }
+  50%      { transform: translateY(-3px); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 22px rgba(16, 185, 129, 0.18); }
+}
+.animate-map-hint {
+  animation: map-hint-in 0.25s cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-map-hint {
+    animation: none;
+  }
+}
+
+/* Smart Business Popup (Glassmorphism) */
+.kel-popup-wrapper { background: transparent !important; box-shadow: none !important; border: none !important; }
+.kel-popup-wrapper .leaflet-popup-content-wrapper {
+  background: rgba(0, 0, 0, 0.82) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), 0 0 32px rgba(0, 255, 209, 0.08) !important;
+  color: #fff !important;
+  padding: 0 !important;
+}
+.kel-popup-wrapper .leaflet-popup-content { margin: 0 !important; padding: 14px 16px !important; font-size: 12px !important; line-height: 1.55 !important; }
+.kel-popup-wrapper .leaflet-popup-tip { background: rgba(0, 0, 0, 0.82) !important; backdrop-filter: blur(16px) !important; border: 1px solid rgba(255, 255, 255, 0.1) !important; }
+.pop-card .pop-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.pop-card .pop-ico { font-size: 14px; }
+.pop-card .pop-name { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.92); }
+.pop-card .pop-kec { font-size: 10px; color: rgba(255, 255, 255, 0.4); margin-bottom: 8px; }
+.pop-card .pop-pot { font-size: 12px; margin-bottom: 4px; color: rgba(255, 255, 255, 0.8); }
+.pop-card .pop-det { font-size: 10px; color: rgba(255, 255, 255, 0.5); margin-bottom: 8px; }
+.pop-card .pop-ins { font-size: 10px; color: rgba(0, 255, 209, 0.7); border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 8px; line-height: 1.6; }
+
+/* LokaGIS landing — contour rise */
+@keyframes contour-rise-landing {
+  0% { transform: translateY(100%) scaleY(0.6); opacity: 0; }
+  15% { opacity: 0.15; }
+  40% { transform: translateY(0%) scaleY(1); opacity: 0.1; }
+  70% { opacity: 0; }
+  100% { transform: translateY(-6%) scaleY(1.03); opacity: 0; }
+}
+.contour-line-landing {
+  animation: contour-rise-landing 3.2s ease-out forwards;
+  transform-origin: bottom center;
+}
+
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-12px);
+  }
+}
+
+@keyframes flow {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-50%);
+  }
+}
+
+@keyframes pulse-gentle {
+  0%, 100% {
+    opacity: 0.04;
+  }
+  50% {
+    opacity: 0.12;
+  }
+}
+
+/* Contour rise — single play, stops after ~2.5s */
+@keyframes contour-rise {
+  0% {
+    transform: translateY(100%) scaleY(0.6);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.15;
+  }
+  40% {
+    transform: translateY(0%) scaleY(1);
+    opacity: 0.12;
+  }
+  100% {
+    transform: translateY(-8%) scaleY(1.05);
+    opacity: 0;
+  }
+}
+.contour-line {
+  animation: contour-rise 2.8s ease-out forwards;
+  transform-origin: bottom center;
+}
+
+/* ==================== UMKM MARKERS — subtle dot style ==================== */
+.umkm-marker {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(249, 115, 22, 0.15);
+  border: 1px solid rgba(249, 115, 22, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: box-shadow 0.2s ease, background 0.2s ease;
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.06);
+  cursor: pointer;
+}
+.umkm-marker svg {
+  width: 7px;
+  height: 7px;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3));
+}
+.umkm-marker-hover .umkm-marker {
+  background: rgba(249, 115, 22, 0.35);
+  border-color: #f97316;
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.1);
+}
+.umkm-marker-sm {
+  width: 8px;
+  height: 8px;
+  border-width: 1px;
+}
+.umkm-marker-sm svg {
+  width: 6px;
+  height: 6px;
+}
+
+/* ==================== UMKM CLUSTERS ==================== */
+.umkm-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  border: 2px solid rgba(249, 115, 22, 0.5);
+  backdrop-filter: blur(4px);
+  transition: transform 0.2s ease;
+}
+.umkm-cluster-sm {
+  width: 30px;
+  height: 30px;
+  font-size: 10px;
+  background: rgba(249, 115, 22, 0.25);
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.12);
+}
+.umkm-cluster-md {
+  width: 36px;
+  height: 36px;
+  font-size: 11px;
+  background: rgba(249, 115, 22, 0.35);
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.18);
+}
+.umkm-cluster-lg {
+  width: 44px;
+  height: 44px;
+  font-size: 13px;
+  background: rgba(249, 115, 22, 0.45);
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.25);
+}
+.umkm-cluster:hover {
+  transform: scale(1.1);
+}
+
+/* Fix Leaflet markercluster default styles for dark theme */
+.marker-cluster-small {
+  background-color: transparent !important;
+}
+.marker-cluster-small div {
+  background-color: transparent !important;
+}
+.marker-cluster-medium {
+  background-color: transparent !important;
+}
+.marker-cluster-medium div {
+  background-color: transparent !important;
+}
+.marker-cluster-large {
+  background-color: transparent !important;
+}
+.marker-cluster-large div {
+  background-color: transparent !important;
+}
+
+/* new control button hover effect */
+.ctrl-btn-v2 {
+  transition: transform 0.15s ease;
+}
+.ctrl-btn-v2:hover {
+  transform: scale(1.06);
+}
+
+/* Popup dark theme — samakan dengan token glassmorphism */
+.leaflet-popup-content-wrapper {
+  background: rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+.leaflet-popup-tip {
+  background: rgba(0, 0, 0, 0.85);
+}
+.leaflet-popup-close-button {
+  color: rgba(255, 255, 255, 0.5) !important;
+}
+.leaflet-popup-content {
+  margin: 10px 12px;
+}
+
+/* Zoom control dark theme */
+.leaflet-control-zoom a {
+  background: rgba(0, 0, 0, 0.65) !important;
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+.leaflet-control-zoom a:hover {
+  background: rgba(16, 185, 129, 0.15) !important;
+}
+
+/* Remove browser focus outline rectangle on clicked map paths */
+.leaflet-container path,
+.leaflet-container path:focus,
+.leaflet-container *:focus,
+.leaflet-interactive:focus,
+path.leaflet-interactive:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
