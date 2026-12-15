@@ -27,6 +27,8 @@
 
 ## Konfigurasi Autentikasi LokaGIS (Email OTP & Google OAuth)
 
+Panduan deployment Vercel/Services, environment variables production, Supabase, Gmail SMTP, dan migrasi Hybrid/VPS tersedia di [`../docs/vercel-deployment.md`](../docs/vercel-deployment.md).
+
 Salin variabel berikut ke file `.env` backend. Jangan pernah commit nilai secret ke repository.
 
 ### SMTP / Email OTP
