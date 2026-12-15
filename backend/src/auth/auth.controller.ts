@@ -44,10 +44,14 @@ export class AuthController {
   ) {}
 
   private getCookieOptions() {
+    const secureSetting = this.configService.get<string>('COOKIE_SECURE');
+
     return {
       httpOnly: true,
       sameSite: 'lax' as const,
-      secure: this.configService.get<string>('COOKIE_SECURE') === 'true',
+      secure:
+        secureSetting === 'true' ||
+        (secureSetting !== 'false' && process.env.NODE_ENV === 'production'),
       path: '/',
     };
   }

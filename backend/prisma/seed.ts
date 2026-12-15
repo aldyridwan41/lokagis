@@ -16,7 +16,7 @@ if (fs.existsSync(envPath)) {
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
-import { PrismaClient } from '../generated/prisma/client.js';
+import { PrismaClient } from '../src/generated/prisma/client.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { KECAMATAN_DATA } from '../src/market-potential/kecamatan-dataset.js';
 
