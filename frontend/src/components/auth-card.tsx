@@ -3,17 +3,28 @@
 import { useState } from "react";
 import { Globe, Mail, Lock, Eye, EyeOff, Loader2, User } from "lucide-react";
 import { toast } from "sonner";
-import { AuthApiError, login, register } from "@/lib/api/auth";
-import {
-  archiveLegacyBusinessProfile,
-  syncLegacyBusinessProfile,
-} from "@/lib/legacy-business-profile";
+import { AuthApiError, getGoogleAuthUrl, login, register } from "@/lib/api/auth";
+import { syncLegacyBusinessProfile } from "@/lib/legacy-business-profile";
 import { cn } from "@/lib/utils";
 import ForgotPasswordDialog from "@/components/forgot-password-dialog";
 
 interface AuthCardProps {
   defaultMode?: "login" | "register";
+  initialError?: string;
 }
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  google_account_exists:
+    "Email ini sudah terdaftar menggunakan email dan kata sandi. Silakan masuk menggunakan metode tersebut.",
+  google_email_not_verified:
+    "Email akun Google Anda belum terverifikasi, sehingga pendaftaran otomatis tidak dapat dilanjutkan.",
+  oauth_state_invalid:
+    "Sesi autentikasi Google tidak valid atau sudah kedaluwarsa. Silakan coba lagi.",
+  oauth_cancelled: "Proses masuk dengan Google dibatalkan.",
+  oauth_not_configured:
+    "Autentikasi Google belum dikonfigurasi. Silakan hubungi administrator.",
+  oauth_failed: "Autentikasi Google gagal. Silakan coba lagi.",
+};
 
 interface FieldErrors {
   namaLengkap?: string;
@@ -24,7 +35,10 @@ interface FieldErrors {
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function AuthCard({ defaultMode = "login" }: AuthCardProps) {
+export default function AuthCard({
+  defaultMode = "login",
+  initialError,
+}: AuthCardProps) {
   const [mode, setMode] = useState<"login" | "register">(defaultMode);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -34,7 +48,12 @@ export default function AuthCard({ defaultMode = "login" }: AuthCardProps) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [submitError, setSubmitError] = useState("");
+  const [submitError, setSubmitError] = useState(() =>
+    initialError
+      ? OAUTH_ERROR_MESSAGES[initialError] ??
+        "Autentikasi Google gagal. Silakan coba lagi."
+      : "",
+  );
 
   const isLogin = mode === "login";
 
@@ -120,6 +139,13 @@ export default function AuthCard({ defaultMode = "login" }: AuthCardProps) {
           email: email.trim(),
           password,
         });
+        if ("requiresEmailVerification" in response) {
+          toast.info("Verifikasi email diperlukan sebelum masuk.");
+          window.location.href = `/auth/verify-email?email=${encodeURIComponent(
+            response.email,
+          )}`;
+          return;
+        }
         const { user: resolvedUser, migrated } =
           await syncLegacyBusinessProfile(response.user);
         if (migrated) {
@@ -136,11 +162,12 @@ export default function AuthCard({ defaultMode = "login" }: AuthCardProps) {
           email: email.trim(),
           password,
         });
-        archiveLegacyBusinessProfile();
-        toast.success("Pendaftaran berhasil. Akun kamu sudah dibuat.");
-        window.location.href = response.hasCompletedBusinessProfile
-          ? "/dashboard"
-          : "/dashboard/profil-usaha";
+        toast.success(
+          "Pendaftaran berhasil. Kode verifikasi telah dikirim ke email Anda.",
+        );
+        window.location.href = `/auth/verify-email?email=${encodeURIComponent(
+          response.email,
+        )}`;
       }
     } catch (error) {
       if (error instanceof AuthApiError) {
@@ -167,6 +194,11 @@ export default function AuthCard({ defaultMode = "login" }: AuthCardProps) {
     setMode(isLogin ? "register" : "login");
     setErrors({});
     setSubmitError("");
+  };
+
+  const handleGoogleAuth = () => {
+    setSubmitError("");
+    window.location.href = getGoogleAuthUrl(mode);
   };
 
   return (
@@ -246,18 +278,18 @@ export default function AuthCard({ defaultMode = "login" }: AuthCardProps) {
           <p className="mt-2 text-sm font-normal text-neutral-400">
             {isLogin ? (
               <>
-                Belum memiliki akun?{" "}
+                Belum punya akun?{" "}
                 <button
                   type="button"
                   onClick={toggleMode}
                   className="font-medium text-emerald-400 hover:text-emerald-300"
                 >
-                  Daftar Gratis
+                  Daftar
                 </button>
               </>
             ) : (
               <>
-                Sudah memiliki akun?{" "}
+                Sudah punya akun?{" "}
                 <button
                   type="button"
                   onClick={toggleMode}
@@ -480,8 +512,8 @@ export default function AuthCard({ defaultMode = "login" }: AuthCardProps) {
             {isLoading
               ? "Memproses..."
               : isLogin
-                ? "Masuk ke Platform"
-                : "Daftar Gratis"}
+                ? "Masuk"
+                : "Daftar"}
           </button>
 
           {/* Free plan info block (register mode) */}
@@ -530,8 +562,9 @@ export default function AuthCard({ defaultMode = "login" }: AuthCardProps) {
           <div className="flex flex-col gap-2.5">
             <button
               type="button"
-              disabled
-              className="inline-flex w-full items-center justify-center gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-2.5 text-sm font-medium text-neutral-500 opacity-60 cursor-not-allowed transition"
+              onClick={handleGoogleAuth}
+              disabled={isLoading}
+              className="inline-flex w-full items-center justify-center gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-2.5 text-sm font-medium text-neutral-200 hover:border-neutral-700 hover:bg-neutral-800 transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -556,7 +589,7 @@ export default function AuthCard({ defaultMode = "login" }: AuthCardProps) {
                   d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917"
                 />
               </svg>
-              Masuk dengan Google (segera tersedia)
+              {isLogin ? "Masuk dengan Google" : "Daftar dengan Google"}
             </button>
           </div>
 

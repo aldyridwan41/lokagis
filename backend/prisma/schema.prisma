@@ -96,18 +96,70 @@ model BusinessProfile {
   @@map("business_profiles")
 }
 
+// ─── Email OTP ───────────────────────────────────────────────
+model EmailOtp {
+  id         String    @id @default(uuid())
+  userId     String
+  email      String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([email])
+  @@map("email_otps")
+}
+
+// ─── OAuth Identity ──────────────────────────────────────────
+model OAuthIdentity {
+  id             String   @id @default(uuid())
+  userId         String
+  provider       String
+  providerUserId String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+  @@map("oauth_identities")
+}
+
+// ─── OAuth State ─────────────────────────────────────────────
+model OAuthState {
+  id           String   @id @default(uuid())
+  state        String   @unique
+  provider     String   @default("google")
+  codeVerifier String
+  nonce        String
+  mode         String   @default("login")
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("oauth_states")
+}
+
 // ─── User ────────────────────────────────────────────────────
 model User {
-  id                          String   @id @default(uuid())
-  email                       String   @unique
+  id                          String    @id @default(uuid())
+  email                       String    @unique
   fullName                    String
-  passwordHash                String
-  plan                        String   @default("free")
-  hasCompletedBusinessProfile Boolean  @default(false)
-  createdAt                   DateTime @default(now())
-  updatedAt                   DateTime @updatedAt
+  passwordHash                String?
+  plan                        String    @default("free")
+  emailVerifiedAt             DateTime?
+  hasCompletedBusinessProfile Boolean   @default(false)
+  createdAt                   DateTime  @default(now())
+  updatedAt                   DateTime  @updatedAt
 
   businessProfile BusinessProfile?
+  oauthIdentities OAuthIdentity[]
+  emailOtps       EmailOtp[]
 
   @@map("users")
 }

@@ -14,8 +14,9 @@ export interface LocalUserRecord {
   id: string;
   fullName: string;
   email: string;
-  passwordHash: string;
+  passwordHash: string | null;
   plan: string;
+  emailVerifiedAt?: string | null;
   hasCompletedBusinessProfile?: boolean;
   businessProfile?: LocalBusinessProfileRecord | null;
   createdAt: string;

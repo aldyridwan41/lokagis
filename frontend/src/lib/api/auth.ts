@@ -30,13 +30,32 @@ export type AuthenticatedUser = {
 
 type PublicUser = AuthenticatedUser;
 
-type RegisterResponse = PublicUser & {
-  createdAt: string;
+export type RegisterResponse = {
+  requiresEmailVerification: true;
+  email: string;
 };
 
-type LoginResponse = {
+export type LoginResponse =
+  | {
+      user: PublicUser;
+    }
+  | {
+      requiresEmailVerification: true;
+      email: string;
+    };
+
+export type VerifyEmailResponse = {
   user: PublicUser;
 };
+
+export type ResendOtpResponse = {
+  success: true;
+  message: string;
+};
+
+export function getGoogleAuthUrl(mode: "login" | "register"): string {
+  return `${BASE_URL}/auth/google?mode=${mode}`;
+}
 
 type MeResponse = {
   authenticated: true;
@@ -84,20 +103,22 @@ async function request(input: string, init: RequestInit): Promise<Response> {
 }
 
 async function parseErrorResponse(res: Response, fallbackMessage: string) {
-  if (res.status === 502 || res.status === 503 || res.status === 504) {
-    return "Server API (port 4000) belum berjalan atau tidak dapat dihubungi.";
-  }
-
   try {
     const data = (await res.json()) as { message?: string | string[] };
     const message = Array.isArray(data.message)
       ? data.message.join(", ")
       : data.message;
 
-    return message || fallbackMessage;
+    if (message) return message;
   } catch {
-    return fallbackMessage;
+    // fall through to status-based fallback
   }
+
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    return "Server API (port 4000) belum berjalan atau tidak dapat dihubungi.";
+  }
+
+  return fallbackMessage;
 }
 
 export async function register(
@@ -126,6 +147,39 @@ export async function login(payload: LoginPayload): Promise<LoginResponse> {
 
   if (!res.ok) {
     const message = await parseErrorResponse(res, "Login gagal");
+    throw new AuthApiError(message, res.status);
+  }
+
+  return res.json();
+}
+
+export async function verifyEmail(payload: {
+  email: string;
+  otp: string;
+}): Promise<VerifyEmailResponse> {
+  const res = await request("/auth/verify-email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const message = await parseErrorResponse(res, "Verifikasi email gagal");
+    throw new AuthApiError(message, res.status);
+  }
+
+  return res.json();
+}
+
+export async function resendOtp(email: string): Promise<ResendOtpResponse> {
+  const res = await request("/auth/resend-otp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+
+  if (!res.ok) {
+    const message = await parseErrorResponse(res, "Gagal mengirim ulang kode");
     throw new AuthApiError(message, res.status);
   }
 
