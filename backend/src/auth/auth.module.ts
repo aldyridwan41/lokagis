@@ -6,7 +6,8 @@ import { AuthService } from './auth.service.js';
 import { JwtStrategy } from './jwt.strategy.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { MailService } from './mail.service.js';
-import { EmailOtpService } from './email-otp.service.js';
+import { EmailVerificationService } from './email-verification.service.js';
+import { PasswordResetService } from './password-reset.service.js';
 import { AuthRateLimitService } from './auth-rate-limit.service.js';
 import { GoogleOAuthService } from './google-oauth.service.js';
 
@@ -39,7 +40,8 @@ type JwtExpiresIn = `${number}${'ms' | 's' | 'm' | 'h' | 'd' | 'w' | 'y'}`;
     JwtStrategy,
     JwtAuthGuard,
     MailService,
-    EmailOtpService,
+    EmailVerificationService,
+    PasswordResetService,
     AuthRateLimitService,
     GoogleOAuthService,
   ],

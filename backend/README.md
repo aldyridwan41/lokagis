@@ -25,27 +25,26 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
-## Konfigurasi Autentikasi LokaGIS (Email OTP & Google OAuth)
+## Konfigurasi Autentikasi LokaGIS (Magic Link, Reset Password & Google OAuth)
 
-Panduan deployment Vercel/Services, environment variables production, Supabase, Gmail SMTP, dan migrasi Hybrid/VPS tersedia di [`../docs/vercel-deployment.md`](../docs/vercel-deployment.md).
+Panduan deployment Vercel/Services, environment variables production, Supabase, Resend, dan migrasi Hybrid/VPS tersedia di [`../docs/vercel-deployment.md`](../docs/vercel-deployment.md).
 
 Salin variabel berikut ke file `.env` backend. Jangan pernah commit nilai secret ke repository.
 
-### SMTP / Email OTP
+### Email Delivery — Resend (utama)
 
 ```env
-OTP_HMAC_SECRET=<secret-acak-minimal-32-karakter>
-SMTP_HOST=smtp.example.com
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=<smtp-user>
-SMTP_PASSWORD=<smtp-password>
-MAIL_FROM="LokaGIS <no-reply@example.com>"
+EMAIL_PROVIDER=resend
+RESEND_API_KEY=<resend-api-key>
+MAIL_FROM="LokaGIS <no-reply@lokagis.com>"
+FRONTEND_URL=http://localhost:3000
 ```
 
-- `OTP_HMAC_SECRET` dipakai untuk HMAC-SHA256 kode OTP 6 digit. Bila tidak diset, backend memakai `JWT_SECRET` sebagai fallback; untuk production disarankan selalu mengisi secret khusus.
-- Arahkan `SMTP_*` ke provider transaksional (SendGrid, Mailgun, SES, Postmark, dan sejenisnya) atau server SMTP lokal seperti Mailpit untuk development.
-- Jangan gunakan konfigurasi SMTP development sebagai konfigurasi production tanpa pemeriksaan.
+- Registrasi email dan reset password memakai tautan Magic Link yang dikirim melalui Resend Email API. Token disimpan sebagai hash di PostgreSQL, berlaku 15 menit, dan hanya dapat digunakan sekali.
+- `RESEND_API_KEY` hanya berada di backend; jangan pernah diletakkan di frontend atau env `NEXT_PUBLIC_*`.
+- `MAIL_FROM` menggunakan domain `lokagis.com` yang sudah terverifikasi di Resend.
+- Konfigurasi SMTP lama (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`) tetap dipertahankan sementara sebagai fallback jika `EMAIL_PROVIDER=smtp`, tetapi bukan jalur utama untuk pengiriman email baru.
+- `RESEND_API_BASE_URL` opsional hanya untuk pengujian lokal dengan mock server; default `https://api.resend.com`.
 
 ### Google OAuth 2.0 / OpenID Connect
 

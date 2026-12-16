@@ -141,7 +141,7 @@ export default function AuthCard({
         });
         if ("requiresEmailVerification" in response) {
           toast.info("Verifikasi email diperlukan sebelum masuk.");
-          window.location.href = `/auth/verify-email?email=${encodeURIComponent(
+          window.location.href = `/auth/check-email?email=${encodeURIComponent(
             response.email,
           )}`;
           return;
@@ -163,9 +163,9 @@ export default function AuthCard({
           password,
         });
         toast.success(
-          "Pendaftaran berhasil. Kode verifikasi telah dikirim ke email Anda.",
+          "Pendaftaran berhasil. Tautan verifikasi telah dikirim ke email Anda.",
         );
-        window.location.href = `/auth/verify-email?email=${encodeURIComponent(
+        window.location.href = `/auth/check-email?email=${encodeURIComponent(
           response.email,
         )}`;
       }

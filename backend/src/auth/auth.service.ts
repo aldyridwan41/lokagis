@@ -8,21 +8,20 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { randomBytes } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import * as argon2 from 'argon2';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
-import { ResendOtpDto } from './dto/resend-otp.dto.js';
-import { VerifyEmailDto } from './dto/verify-email.dto.js';
+import { ResendVerificationDto } from './dto/resend-verification.dto.js';
 import { UpdateBusinessProfileDto } from './dto/business-profile.dto.js';
 import {
   LocalAuthStore,
   type LocalBusinessProfileRecord,
 } from './local-auth.store.js';
 import { MailService } from './mail.service.js';
-import { EmailOtpService } from './email-otp.service.js';
+import { EmailVerificationService } from './email-verification.service.js';
+import { PasswordResetService } from './password-reset.service.js';
 import { AuthRateLimitService } from './auth-rate-limit.service.js';
 import {
   GoogleOAuthFlowError,
@@ -30,10 +29,14 @@ import {
   type GoogleIdentity,
 } from './google-oauth.service.js';
 
-const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
-const OTP_MAX_REQUESTS_PER_HOUR = 5;
-const OTP_GENERIC_RESEND_MESSAGE =
-  'Jika email terdaftar dan belum terverifikasi, kode verifikasi telah dikirim.';
+const VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
+const VERIFICATION_MAX_REQUESTS_PER_HOUR = 5;
+const VERIFICATION_GENERIC_RESEND_MESSAGE =
+  'Jika email terdaftar dan belum terverifikasi, tautan verifikasi telah dikirim.';
+const PASSWORD_RESET_COOLDOWN_MS = 60 * 1000;
+const PASSWORD_RESET_MAX_REQUESTS_PER_HOUR = 5;
+const PASSWORD_RESET_GENERIC_MESSAGE =
+  'Jika email terdaftar, tautan reset kata sandi telah dikirim ke email Anda.';
 
 type PublicUserInput = {
   id: string;
@@ -53,22 +56,20 @@ type PublicUserInput = {
 
 type SessionUserInput = PublicUserInput & {
   passwordHash?: string | null;
+  sessionVersion?: number;
 };
 
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly localStore = new LocalAuthStore();
-  private readonly passwordResetTokens = new Map<
-    string,
-    { email: string; provider: 'database' | 'local'; expiresAt: number }
-  >();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly mailService: MailService,
-    private readonly emailOtpService: EmailOtpService,
+    private readonly emailVerificationService: EmailVerificationService,
+    private readonly passwordResetService: PasswordResetService,
     private readonly rateLimitService: AuthRateLimitService,
     private readonly googleOAuthService: GoogleOAuthService,
   ) {}
@@ -97,15 +98,23 @@ export class AuthService {
         },
       });
 
-      let issuedOtp: { id: string; otp: string } | null = null;
+      let issuedToken: { id: string; token: string } | null = null;
 
       try {
-        issuedOtp = await this.emailOtpService.issueOtp(user.id, email);
-        await this.mailService.sendOtpEmail(email, issuedOtp.otp);
+        issuedToken = await this.emailVerificationService.issueToken(
+          user.id,
+          email,
+        );
+        const verificationUrl = `${this.getFrontendUrl()}/auth/verify-email#token=${encodeURIComponent(issuedToken.token)}`;
+        await this.mailService.sendVerificationEmail(
+          email,
+          fullName,
+          verificationUrl,
+        );
       } catch (error: unknown) {
-        if (issuedOtp) {
-          await this.emailOtpService
-            .discardOtp(issuedOtp.id)
+        if (issuedToken) {
+          await this.emailVerificationService
+            .discardToken(issuedToken.id)
             .catch(() => undefined);
         }
         await this.prisma.user
@@ -115,7 +124,7 @@ export class AuthService {
         if (error instanceof HttpException) throw error;
 
         throw new ServiceUnavailableException(
-          'Gagal mengirim kode verifikasi. Silakan coba lagi.',
+          'Gagal mengirim email verifikasi. Silakan coba lagi.',
         );
       }
 
@@ -185,18 +194,20 @@ export class AuthService {
     return this.createSessionResult(user);
   }
 
-  async verifyEmail(dto: VerifyEmailDto, ip: string) {
-    const email = dto.email.trim().toLowerCase();
-    this.rateLimitService.assertVerifyAllowed(email, ip);
-
-    let user: { id: string; emailVerifiedAt: Date | null } | null;
+  async verifyMagicLink(rawToken: string, ip: string) {
+    this.rateLimitService.assertMagicLinkVerifyAllowed(ip);
 
     try {
-      user = await this.prisma.user.findUnique({
-        where: { email },
-        select: { id: true, emailVerifiedAt: true },
-      });
+      const user = await this.emailVerificationService.consumeToken(rawToken);
+      return this.createSessionResult(user);
     } catch (error: unknown) {
+      if (
+        error instanceof BadRequestException ||
+        error instanceof UnauthorizedException
+      ) {
+        throw error;
+      }
+
       if (this.shouldUseLocalFallback(error)) {
         throw new ServiceUnavailableException(
           'Layanan verifikasi sedang tidak tersedia. Silakan coba lagi.',
@@ -204,34 +215,22 @@ export class AuthService {
       }
       throw error;
     }
-
-    if (!user) {
-      throw new BadRequestException(
-        'Kode verifikasi tidak valid atau sudah kedaluwarsa.',
-      );
-    }
-
-    if (user.emailVerifiedAt) {
-      throw new BadRequestException(
-        'Kode verifikasi tidak valid atau sudah kedaluwarsa.',
-      );
-    }
-
-    const verifiedUser = await this.emailOtpService.verifyOtp(user.id, dto.otp);
-
-    return this.createSessionResult(verifiedUser);
   }
 
-  async resendOtp(dto: ResendOtpDto, ip: string) {
+  async resendVerification(dto: ResendVerificationDto, ip: string) {
     const email = dto.email.trim().toLowerCase();
     this.rateLimitService.assertResendAllowed(email, ip);
 
-    let user: { id: string; emailVerifiedAt: Date | null } | null;
+    let user: {
+      id: string;
+      emailVerifiedAt: Date | null;
+      fullName: string;
+    } | null;
 
     try {
       user = await this.prisma.user.findUnique({
         where: { email },
-        select: { id: true, emailVerifiedAt: true },
+        select: { id: true, emailVerifiedAt: true, fullName: true },
       });
     } catch (error: unknown) {
       if (this.shouldUseLocalFallback(error)) {
@@ -244,7 +243,7 @@ export class AuthService {
 
     const genericResponse = {
       success: true as const,
-      message: OTP_GENERIC_RESEND_MESSAGE,
+      message: VERIFICATION_GENERIC_RESEND_MESSAGE,
     };
 
     if (!user || user.emailVerifiedAt) {
@@ -252,47 +251,59 @@ export class AuthService {
       return genericResponse;
     }
 
-    const latestOtp = await this.emailOtpService.getLatestOtp(user.id);
-
-    if (
-      latestOtp &&
-      Date.now() - latestOtp.createdAt.getTime() < OTP_RESEND_COOLDOWN_MS
-    ) {
-      throw new HttpException(
-        'Tunggu 60 detik sebelum meminta kode verifikasi baru.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
-
-    const requestsLastHour = await this.emailOtpService.countOtpRequestsSince(
+    const latestToken = await this.emailVerificationService.getLatestToken(
       user.id,
-      new Date(Date.now() - 60 * 60 * 1000),
     );
 
-    if (requestsLastHour >= OTP_MAX_REQUESTS_PER_HOUR) {
+    if (
+      latestToken &&
+      Date.now() - latestToken.createdAt.getTime() <
+        VERIFICATION_RESEND_COOLDOWN_MS
+    ) {
       throw new HttpException(
-        'Terlalu banyak permintaan kode verifikasi. Silakan coba lagi nanti.',
+        'Tunggu 60 detik sebelum meminta tautan verifikasi baru.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
-    let issuedOtp: { id: string; otp: string } | null = null;
+    const requestsLastHour =
+      await this.emailVerificationService.countRequestsSince(
+        user.id,
+        new Date(Date.now() - 60 * 60 * 1000),
+      );
+
+    if (requestsLastHour >= VERIFICATION_MAX_REQUESTS_PER_HOUR) {
+      throw new HttpException(
+        'Terlalu banyak permintaan tautan verifikasi. Silakan coba lagi nanti.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    let issuedToken: { id: string; token: string } | null = null;
 
     try {
       this.rateLimitService.recordResendCooldown(email);
-      issuedOtp = await this.emailOtpService.issueOtp(user.id, email);
-      await this.mailService.sendOtpEmail(email, issuedOtp.otp);
+      issuedToken = await this.emailVerificationService.issueToken(
+        user.id,
+        email,
+      );
+      const verificationUrl = `${this.getFrontendUrl()}/auth/verify-email#token=${encodeURIComponent(issuedToken.token)}`;
+      await this.mailService.sendVerificationEmail(
+        email,
+        user.fullName,
+        verificationUrl,
+      );
     } catch (error: unknown) {
-      if (issuedOtp) {
-        await this.emailOtpService
-          .discardOtp(issuedOtp.id)
+      if (issuedToken) {
+        await this.emailVerificationService
+          .discardToken(issuedToken.id)
           .catch(() => undefined);
       }
 
       if (error instanceof HttpException) throw error;
 
       throw new ServiceUnavailableException(
-        'Gagal mengirim kode verifikasi. Silakan coba lagi.',
+        'Gagal mengirim tautan verifikasi. Silakan coba lagi.',
       );
     }
 
@@ -522,50 +533,108 @@ export class AuthService {
     }
   }
 
-  async forgotPassword(rawEmail: string) {
+  async forgotPassword(rawEmail: string, ip: string) {
     const email = rawEmail.trim().toLowerCase();
-    const provider = await this.findPasswordResetProvider(email);
+    this.rateLimitService.assertPasswordResetRequestAllowed(email, ip);
+    const genericResponse = { message: PASSWORD_RESET_GENERIC_MESSAGE };
 
-    if (!provider) return this.passwordResetResponse();
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { email },
+        select: { id: true, fullName: true, passwordHash: true },
+      });
 
-    this.deleteExistingResetTokens(email);
-    const token = randomBytes(32).toString('hex');
-    this.passwordResetTokens.set(token, {
-      email,
-      provider,
-      expiresAt: Date.now() + 15 * 60 * 1000,
-    });
+      if (!user || !user.passwordHash) {
+        this.rateLimitService.recordPasswordResetCooldown(email);
+        return genericResponse;
+      }
 
-    return this.passwordResetResponse(token);
+      const latestToken = await this.passwordResetService.getLatestToken(
+        user.id,
+      );
+
+      if (
+        latestToken &&
+        Date.now() - latestToken.createdAt.getTime() <
+          PASSWORD_RESET_COOLDOWN_MS
+      ) {
+        throw new HttpException(
+          'Tunggu 60 detik sebelum meminta tautan reset kata sandi baru.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      const requestsLastHour =
+        await this.passwordResetService.countRequestsSince(
+          user.id,
+          new Date(Date.now() - 60 * 60 * 1000),
+        );
+
+      if (requestsLastHour >= PASSWORD_RESET_MAX_REQUESTS_PER_HOUR) {
+        throw new HttpException(
+          'Terlalu banyak permintaan reset kata sandi. Silakan coba lagi nanti.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      let issuedToken: { id: string; token: string } | null = null;
+
+      try {
+        this.rateLimitService.recordPasswordResetCooldown(email);
+        issuedToken = await this.passwordResetService.issueToken(
+          user.id,
+          email,
+        );
+        const resetUrl = `${this.getFrontendUrl()}/auth/reset-password#token=${encodeURIComponent(issuedToken.token)}`;
+        await this.mailService.sendPasswordResetEmail(
+          email,
+          user.fullName,
+          resetUrl,
+        );
+      } catch {
+        if (issuedToken) {
+          await this.passwordResetService
+            .discardToken(issuedToken.id)
+            .catch(() => undefined);
+        }
+        this.logger.error('Gagal mengirim email reset kata sandi.');
+        return genericResponse;
+      }
+
+      return genericResponse;
+    } catch (error: unknown) {
+      if (error instanceof HttpException) throw error;
+      if (this.shouldUseLocalFallback(error)) {
+        this.logger.warn(
+          'Database auth tidak tersedia. Permintaan reset tidak diproses.',
+        );
+        return genericResponse;
+      }
+      this.logger.error('Permintaan reset kata sandi gagal diproses.');
+      return genericResponse;
+    }
   }
 
-  async resetPassword(token: string, password: string) {
-    const resetRequest = this.passwordResetTokens.get(token);
-
-    if (!resetRequest || resetRequest.expiresAt < Date.now()) {
-      this.passwordResetTokens.delete(token);
-      throw new BadRequestException(
-        'Tautan reset tidak valid atau sudah kedaluwarsa',
-      );
-    }
-
+  async resetPassword(token: string, password: string, ip: string) {
+    this.rateLimitService.assertPasswordResetConfirmAllowed(ip);
     const passwordHash = await argon2.hash(password);
 
-    if (resetRequest.provider === 'database') {
-      await this.prisma.user.update({
-        where: { email: resetRequest.email },
-        data: { passwordHash },
-      });
-    } else {
-      const updated = await this.localStore.updatePassword(
-        resetRequest.email,
-        passwordHash,
-      );
-      if (!updated) throw new BadRequestException('Akun tidak ditemukan');
+    try {
+      await this.passwordResetService.consumeToken(token, passwordHash);
+    } catch (error: unknown) {
+      if (error instanceof BadRequestException) throw error;
+      if (this.shouldUseLocalFallback(error)) {
+        throw new ServiceUnavailableException(
+          'Layanan reset kata sandi sedang tidak tersedia. Silakan coba lagi.',
+        );
+      }
+      throw error;
     }
 
-    this.passwordResetTokens.delete(token);
-    return { success: true, message: 'Kata sandi berhasil diperbarui' };
+    return {
+      success: true as const,
+      message: 'Kata sandi berhasil diperbarui',
+    };
   }
 
   private async resolveGoogleUser(identity: GoogleIdentity): Promise<{
@@ -673,51 +742,6 @@ export class AuthService {
     };
   }
 
-  private async findPasswordResetProvider(
-    email: string,
-  ): Promise<'database' | 'local' | null> {
-    try {
-      const user = await this.prisma.user.findUnique({
-        where: { email },
-        select: { id: true },
-      });
-      return user ? 'database' : null;
-    } catch (error: unknown) {
-      if (!this.shouldUseLocalFallback(error)) throw error;
-      const user = await this.localStore.findByEmail(email);
-      return user ? 'local' : null;
-    }
-  }
-
-  private passwordResetResponse(resetToken?: string) {
-    const response: {
-      message: string;
-      resetToken?: string;
-      development?: boolean;
-    } = {
-      message:
-        'Jika email terdaftar, instruksi reset kata sandi telah disiapkan.',
-    };
-
-    if (
-      process.env.NODE_ENV !== 'production' &&
-      process.env.RESET_PASSWORD_DELIVERY === 'development'
-    ) {
-      response.development = true;
-      if (resetToken) response.resetToken = resetToken;
-    }
-
-    return response;
-  }
-
-  private deleteExistingResetTokens(email: string) {
-    for (const [token, request] of this.passwordResetTokens.entries()) {
-      if (request.email === email || request.expiresAt < Date.now()) {
-        this.passwordResetTokens.delete(token);
-      }
-    }
-  }
-
   private toPublicUser(user: PublicUserInput) {
     const profile = user.businessProfile
       ? {
@@ -747,6 +771,7 @@ export class AuthService {
     const accessToken = await this.jwtService.signAsync({
       sub: user.id,
       email: user.email,
+      ver: user.sessionVersion ?? 0,
     });
 
     return {

@@ -114,6 +114,40 @@ model EmailOtp {
   @@map("email_otps")
 }
 
+// ─── Email Verification Token (Magic Link) ───────────────────
+model EmailVerificationToken {
+  id         String    @id @default(uuid())
+  userId     String
+  email      String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([email])
+  @@map("email_verification_tokens")
+}
+
+// ─── Password Reset Token ────────────────────────────────────
+model PasswordResetToken {
+  id         String    @id @default(uuid())
+  userId     String
+  email      String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([email])
+  @@map("password_reset_tokens")
+}
+
 // ─── OAuth Identity ──────────────────────────────────────────
 model OAuthIdentity {
   id             String   @id @default(uuid())
@@ -153,13 +187,16 @@ model User {
   passwordHash                String?
   plan                        String    @default("free")
   emailVerifiedAt             DateTime?
+  sessionVersion              Int       @default(0)
   hasCompletedBusinessProfile Boolean   @default(false)
   createdAt                   DateTime  @default(now())
   updatedAt                   DateTime  @updatedAt
 
-  businessProfile BusinessProfile?
-  oauthIdentities OAuthIdentity[]
-  emailOtps       EmailOtp[]
+  businessProfile          BusinessProfile?
+  oauthIdentities          OAuthIdentity[]
+  emailOtps                EmailOtp[]
+  emailVerificationTokens  EmailVerificationToken[]
+  passwordResetTokens      PasswordResetToken[]
 
   @@map("users")
 }
