@@ -22,16 +22,22 @@ export class PrismaService
       Number.isFinite(configuredPoolMax) && configuredPoolMax > 0
         ? Math.floor(configuredPoolMax)
         : 3;
+    const databaseSchema = process.env.DATABASE_SCHEMA?.trim();
 
-    const adapter = new PrismaPg({
-      connectionString: parsedUrl.toString(),
-      ssl: {
-        rejectUnauthorized: false,
+    const adapter = new PrismaPg(
+      {
+        connectionString: parsedUrl.toString(),
+        ssl: {
+          rejectUnauthorized: false,
+        },
+        max: poolMax,
+        idleTimeoutMillis: 10_000,
+        connectionTimeoutMillis: 10_000,
       },
-      max: poolMax,
-      idleTimeoutMillis: 10_000,
-      connectionTimeoutMillis: 10_000,
-    });
+      {
+        ...(databaseSchema ? { schema: databaseSchema } : {}),
+      },
+    );
 
     super({ adapter });
   }

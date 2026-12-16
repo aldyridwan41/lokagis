@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  GoneException,
   HttpCode,
   HttpStatus,
   Post,
@@ -16,8 +17,8 @@ import type { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
-import { ResendOtpDto } from './dto/resend-otp.dto.js';
-import { VerifyEmailDto } from './dto/verify-email.dto.js';
+import { VerifyMagicLinkDto } from './dto/verify-magic-link.dto.js';
+import { ResendVerificationDto } from './dto/resend-verification.dto.js';
 import {
   ForgotPasswordDto,
   ResetPasswordDto,
@@ -97,14 +98,28 @@ export class AuthController {
   }
 
   @Post('verify-email')
+  verifyEmailLegacy() {
+    throw new GoneException(
+      'Verifikasi OTP sudah tidak digunakan. Silakan gunakan tautan verifikasi email.',
+    );
+  }
+
+  @Post('resend-otp')
+  resendOtpLegacy() {
+    throw new GoneException(
+      'Pengiriman ulang OTP sudah tidak digunakan. Silakan gunakan endpoint resend-verification.',
+    );
+  }
+
+  @Post('verify-magic-link')
   @HttpCode(HttpStatus.OK)
-  async verifyEmail(
-    @Body() dto: VerifyEmailDto,
+  async verifyMagicLink(
+    @Body() dto: VerifyMagicLinkDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const result = await this.authService.verifyEmail(
-      dto,
+    const result = await this.authService.verifyMagicLink(
+      dto.token,
       this.getClientIp(request),
     );
 
@@ -119,10 +134,13 @@ export class AuthController {
     };
   }
 
-  @Post('resend-otp')
+  @Post('resend-verification')
   @HttpCode(HttpStatus.OK)
-  resendOtp(@Body() dto: ResendOtpDto, @Req() request: Request) {
-    return this.authService.resendOtp(dto, this.getClientIp(request));
+  resendVerification(
+    @Body() dto: ResendVerificationDto,
+    @Req() request: Request,
+  ) {
+    return this.authService.resendVerification(dto, this.getClientIp(request));
   }
 
   @Get('google')
@@ -184,14 +202,21 @@ export class AuthController {
 
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
-  forgotPassword(@Body() dto: ForgotPasswordDto) {
-    return this.authService.forgotPassword(dto.email);
+  forgotPassword(@Body() dto: ForgotPasswordDto, @Req() request: Request) {
+    return this.authService.forgotPassword(
+      dto.email,
+      this.getClientIp(request),
+    );
   }
 
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
-  resetPassword(@Body() dto: ResetPasswordDto) {
-    return this.authService.resetPassword(dto.token, dto.password);
+  resetPassword(@Body() dto: ResetPasswordDto, @Req() request: Request) {
+    return this.authService.resetPassword(
+      dto.token,
+      dto.password,
+      this.getClientIp(request),
+    );
   }
 
   @Post('logout')

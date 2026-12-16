@@ -1,43 +1,48 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 
-const RESEND_COOLDOWN_MS = 60 * 1000;
-const RESEND_EMAIL_LIMIT = 5;
-const RESEND_EMAIL_WINDOW_MS = 60 * 60 * 1000;
-const RESEND_IP_LIMIT = 10;
-const RESEND_IP_WINDOW_MS = 10 * 60 * 1000;
-const VERIFY_EMAIL_LIMIT = 10;
-const VERIFY_EMAIL_WINDOW_MS = 10 * 60 * 1000;
-const VERIFY_IP_LIMIT = 30;
-const VERIFY_IP_WINDOW_MS = 10 * 60 * 1000;
+const VERIFICATION_COOLDOWN_MS = 60 * 1000;
+const VERIFICATION_EMAIL_LIMIT = 5;
+const VERIFICATION_EMAIL_WINDOW_MS = 60 * 60 * 1000;
+const VERIFICATION_IP_LIMIT = 10;
+const VERIFICATION_IP_WINDOW_MS = 10 * 60 * 1000;
+const MAGIC_VERIFY_IP_LIMIT = 30;
+const MAGIC_VERIFY_IP_WINDOW_MS = 10 * 60 * 1000;
 const REGISTER_IP_LIMIT = 10;
 const REGISTER_IP_WINDOW_MS = 10 * 60 * 1000;
+const PASSWORD_RESET_COOLDOWN_MS = 60 * 1000;
+const PASSWORD_RESET_EMAIL_LIMIT = 5;
+const PASSWORD_RESET_EMAIL_WINDOW_MS = 60 * 60 * 1000;
+const PASSWORD_RESET_IP_LIMIT = 10;
+const PASSWORD_RESET_IP_WINDOW_MS = 10 * 60 * 1000;
+const PASSWORD_RESET_CONFIRM_IP_LIMIT = 20;
+const PASSWORD_RESET_CONFIRM_IP_WINDOW_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class AuthRateLimitService {
   private readonly buckets = new Map<string, number[]>();
   private readonly resendLastAttempt = new Map<string, number>();
+  private readonly passwordResetLastAttempt = new Map<string, number>();
 
   assertResendAllowed(email: string, ip: string): void {
     const now = Date.now();
-    const lastAttempt = this.resendLastAttempt.get(email);
-
-    if (lastAttempt !== undefined && now - lastAttempt < RESEND_COOLDOWN_MS) {
-      throw new HttpException(
-        'Tunggu 60 detik sebelum meminta kode verifikasi baru.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
+    this.assertCooldown(
+      this.resendLastAttempt,
+      email,
+      VERIFICATION_COOLDOWN_MS,
+      now,
+      'Tunggu 60 detik sebelum meminta tautan verifikasi baru.',
+    );
 
     this.assertSlidingWindow(
       `resend:email:${email}`,
-      RESEND_EMAIL_LIMIT,
-      RESEND_EMAIL_WINDOW_MS,
+      VERIFICATION_EMAIL_LIMIT,
+      VERIFICATION_EMAIL_WINDOW_MS,
       now,
     );
     this.assertSlidingWindow(
       `resend:ip:${ip}`,
-      RESEND_IP_LIMIT,
-      RESEND_IP_WINDOW_MS,
+      VERIFICATION_IP_LIMIT,
+      VERIFICATION_IP_WINDOW_MS,
       now,
     );
   }
@@ -55,21 +60,64 @@ export class AuthRateLimitService {
     );
   }
 
-  assertVerifyAllowed(email: string, ip: string): void {
+  assertMagicLinkVerifyAllowed(ip: string): void {
+    this.assertSlidingWindow(
+      `magic-verify:ip:${ip}`,
+      MAGIC_VERIFY_IP_LIMIT,
+      MAGIC_VERIFY_IP_WINDOW_MS,
+      Date.now(),
+    );
+  }
+
+  assertPasswordResetRequestAllowed(email: string, ip: string): void {
     const now = Date.now();
+    this.assertCooldown(
+      this.passwordResetLastAttempt,
+      email,
+      PASSWORD_RESET_COOLDOWN_MS,
+      now,
+      'Tunggu 60 detik sebelum meminta tautan reset kata sandi baru.',
+    );
 
     this.assertSlidingWindow(
-      `verify:email:${email}`,
-      VERIFY_EMAIL_LIMIT,
-      VERIFY_EMAIL_WINDOW_MS,
+      `password-reset:email:${email}`,
+      PASSWORD_RESET_EMAIL_LIMIT,
+      PASSWORD_RESET_EMAIL_WINDOW_MS,
       now,
     );
     this.assertSlidingWindow(
-      `verify:ip:${ip}`,
-      VERIFY_IP_LIMIT,
-      VERIFY_IP_WINDOW_MS,
+      `password-reset:ip:${ip}`,
+      PASSWORD_RESET_IP_LIMIT,
+      PASSWORD_RESET_IP_WINDOW_MS,
       now,
     );
+  }
+
+  recordPasswordResetCooldown(email: string): void {
+    this.passwordResetLastAttempt.set(email, Date.now());
+  }
+
+  assertPasswordResetConfirmAllowed(ip: string): void {
+    this.assertSlidingWindow(
+      `password-reset-confirm:ip:${ip}`,
+      PASSWORD_RESET_CONFIRM_IP_LIMIT,
+      PASSWORD_RESET_CONFIRM_IP_WINDOW_MS,
+      Date.now(),
+    );
+  }
+
+  private assertCooldown(
+    store: Map<string, number>,
+    key: string,
+    cooldownMs: number,
+    now: number,
+    message: string,
+  ): void {
+    const lastAttempt = store.get(key);
+
+    if (lastAttempt !== undefined && now - lastAttempt < cooldownMs) {
+      throw new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
+    }
   }
 
   private assertSlidingWindow(

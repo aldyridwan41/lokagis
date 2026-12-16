@@ -75,29 +75,27 @@ File `vercel.json` di root:
 | `DATABASE_URL` | Ya | Ya | URL Supabase transaction pooler (port `6543`, `pgbouncer=true&sslmode=require`) untuk runtime Prisma. |
 | `DIRECT_URL` | Ya | Ya untuk migration / disarankan | URL langsung Supabase (port `5432`) untuk `prisma migrate deploy`. Build `prisma generate` dapat fallback ke `DATABASE_URL`. |
 | `DATABASE_POOL_MAX` | Tidak | Opsional | Maksimum koneksi pool `pg` per instance function; default `3`. |
+| `DATABASE_SCHEMA` | Tidak | Opsional | Nama schema PostgreSQL non-default untuk isolasi pengujian/multi-schema; default `public`. |
 | `JWT_SECRET` | Ya | Ya | Secret penandatanganan JWT production (acak kuat). |
 | `JWT_EXPIRES_IN` | Tidak | Ya | Contoh `7d`. |
-| `OTP_HMAC_SECRET` | Ya | Ya (production) | Secret HMAC OTP; fallback ke `JWT_SECRET` bila kosong, tetapi production disarankan punya secret khusus. |
+| `EMAIL_PROVIDER` | Tidak | Ya | Isi `resend` untuk provider utama. Nilai `smtp` hanya untuk fallback legacy sementara. |
+| `RESEND_API_KEY` | Ya | Ya untuk Resend | API Key Resend, hanya di backend; jangan pernah diletakkan di frontend atau `NEXT_PUBLIC_*`. |
+| `RESEND_API_BASE_URL` | Tidak | Opsional | Hanya untuk pengujian lokal dengan mock Resend API; default `https://api.resend.com`. |
+| `MAIL_FROM` | Tidak | Ya | Alamat pengirim, gunakan domain `lokagis.com` yang terverifikasi di Resend: `LokaGIS <no-reply@lokagis.com>`. |
 | `COOKIE_SECURE` | Tidak | Ya (production) | Isi `true` untuk HTTPS Vercel. Backend juga otomatis `secure` di production kecuali diset `false`. |
 | `CORS_ORIGIN` | Tidak | Disarankan | Isi origin publik, contoh `https://<domain>`. Bila kosong di production, CORS lintas-origin dinonaktifkan; same-origin Vercel Services tetap bekerja. |
-| `FRONTEND_URL` | Tidak | Ya | URL publik frontend tanpa trailing slash, contoh `https://<domain>`. Dipakai untuk redirect OAuth dan verifikasi. |
+| `FRONTEND_URL` | Tidak | Ya | URL publik frontend tanpa trailing slash, contoh `https://<domain>`. Dipakai untuk redirect OAuth, tautan Magic Link, dan tautan reset password. |
 | `GOOGLE_CLIENT_ID` | Tidak (tapi backend-only) | Ya untuk Google OAuth | Client ID OAuth Google. |
 | `GOOGLE_CLIENT_SECRET` | Ya | Ya untuk Google OAuth | Client secret Google, hanya di backend. |
 | `GOOGLE_CALLBACK_URL` | Tidak | Ya untuk Google OAuth | `https://<domain>/api/auth/google/callback`. |
-| `SMTP_HOST` | Tidak | Ya untuk OTP | Contoh Gmail: `smtp.gmail.com`. |
-| `SMTP_PORT` | Tidak | Ya untuk OTP | Gmail: `465` (TLS langsung) atau `587` (STARTTLS). |
-| `SMTP_SECURE` | Tidak | Ya untuk OTP | `true` untuk port `465`; `false` untuk `587`. |
-| `SMTP_USER` | Ya (username) | Ya untuk OTP | Alamat Gmail atau username SMTP provider. |
-| `SMTP_PASSWORD` | Ya | Ya untuk OTP | Google App Password (bukan password akun utama) atau password SMTP provider. |
-| `MAIL_FROM` | Tidak | Ya untuk OTP | Alamat pengirim. Untuk Gmail gunakan alamat Gmail yang sama atau alias terverifikasi. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | Sebagian ya | Tidak (legacy) | Dipertahankan sementara hanya untuk fallback `EMAIL_PROVIDER=smtp`; bukan jalur utama pengiriman email baru. |
 | `ANTHROPIC_API_KEY` | Ya | Opsional | Bila kosong, endpoint AI memakai fallback response. |
 | `NODE_ENV` | Tidak | Otomatis | Vercel mengisi `production`. |
 | `PORT` | Tidak | Otomatis | Disediakan runtime Vercel; jangan diisi manual. |
 | `AUTH_LOCAL_FALLBACK` | Tidak | Jangan diisi | Harus nonaktif di production. Backend tidak boleh memakai `.data/local-users.json` di serverless. |
-| `RESET_PASSWORD_DELIVERY` | Tidak | Jangan `development` di production | Mode development membocorkan reset token di response. |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Ya untuk key | Opsional | Belum dipakai runtime auth/analisis saat ini; hanya isi bila fitur Supabase SDK akan dipakai. |
 
-Catatan: `THROTTLE_TTL` dan `THROTTLE_LIMIT` ada di `.env.example` lama, tetapi rate limit aplikasi saat ini memakai `AuthRateLimitService` dan tabel OTP di database.
+Catatan: `THROTTLE_TTL` dan `THROTTLE_LIMIT` ada di `.env.example` lama, tetapi rate limit aplikasi saat ini memakai `AuthRateLimitService` dan data token di database.
 
 ## 5. Database Supabase PostgreSQL
 
@@ -117,6 +115,7 @@ atau untuk membuat migration baru saat development:
 pnpm -C backend exec prisma migrate dev
 ```
 
+- Migration terbaru menambahkan tabel `email_verification_tokens`, `password_reset_tokens`, dan kolom `users.sessionVersion`; tabel `email_otps` lama beserta datanya tetap dipertahankan (tidak dihapus).
 - Dalam deployment Vercel, jangan menjalankan `prisma migrate deploy` otomatis di build function tanpa persetujuan; lakukan sebagai langkah rilis terpisah.
 - Pool per instance dibatasi `DATABASE_POOL_MAX` (default 3) untuk menghindari kehabisan koneksi pada serverless.
 
@@ -137,24 +136,24 @@ pnpm -C backend exec prisma migrate dev
 
 Karena domain preview Vercel berubah per deployment, Google OAuth penuh paling aman diuji pada domain production/staging yang redirect URI-nya tetap terdaftar, atau gunakan Vercel Deployment Protection/alias yang stabil.
 
-## 7. SMTP Gmail di Vercel
+## 7. Email Delivery: Resend (utama) dan SMTP legacy
 
-Contoh konfigurasi Gmail:
+Konfigurasi Resend sebagai provider utama:
 
 ```env
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=465
-SMTP_SECURE=true
-SMTP_USER=<alamat-gmail>
-SMTP_PASSWORD=<google-app-password>
-MAIL_FROM=<alamat-gmail>
+EMAIL_PROVIDER=resend
+RESEND_API_KEY=<resend-api-key>
+MAIL_FROM="LokaGIS <no-reply@lokagis.com>"
+FRONTEND_URL=https://<domain>
 ```
 
-- Aktifkan 2-Step Verification di akun Google lalu buat **App Password**; gunakan App Password sebagai `SMTP_PASSWORD`.
-- Port `465` dengan `SMTP_SECURE=true` atau port `587` dengan `SMTP_SECURE=false` (STARTTLS). Hindari port 25.
-- Vercel Functions dapat melakukan koneksi outbound ke SMTP Gmail, tetapi pengiriman email berjalan sinkron di request registrasi/resend. Timeout koneksi di `MailService` adalah 10–15 detik.
-- Untuk traffic production, provider email transaksional (SendGrid/Mailgun/SES/Postmark) lebih direkomendasikan untuk deliverability dan pengiriman asinkron. Kontrak SMTP di `MailService` sama.
-- Uji pengiriman OTP melalui preview deployment sebelum production.
+- Domain `lokagis.com` harus sudah terverifikasi di Resend sehingga pengirim `no-reply@lokagis.com` valid.
+- `RESEND_API_KEY` hanya berada di environment backend dan tidak boleh muncul di log, frontend, atau repository.
+- Registrasi email dan reset password mengirim tautan melalui Resend Email API. Tautan Magic Link mengarah ke `${FRONTEND_URL}/auth/verify-email#token=...`, sedangkan reset password ke `${FRONTEND_URL}/auth/reset-password#token=...`. Token berada di URL fragment sehingga tidak dikirim ke server/referer.
+- Token disimpan sebagai hash SHA-256 di PostgreSQL, berlaku 15 menit, dan dikonsumsi secara atomik sekali pakai.
+- Jika pengiriman Resend gagal, backend mengembalikan error aman (503 untuk registrasi/resend verifikasi) dan tidak meninggalkan token aktif; untuk lupa password respons tetap generik untuk mencegah enumerasi.
+- Konfigurasi SMTP lama (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`) dipertahankan sementara sebagai fallback dengan `EMAIL_PROVIDER=smtp` sampai Resend teruji penuh. Jangan menggunakan Gmail SMTP untuk pengiriman email baru di production.
+- Untuk pengujian lokal tanpa mengirim email nyata, `RESEND_API_BASE_URL` dapat diarahkan ke mock server Resend; default-nya `https://api.resend.com`.
 
 ## 8. HTTPS, cookie, dan sesi
 
@@ -166,14 +165,15 @@ MAIL_FROM=<alamat-gmail>
 
 1. `GET https://<domain>/api/auth/me` tanpa cookie mengembalikan `401` (bukan 404/502).
 2. Halaman utama, `/auth`, `/dashboard`, `/potensi-pasar` dapat dibuka.
-3. Registrasi email mengirim OTP via SMTP dan redirect ke halaman verifikasi.
-4. Verifikasi OTP membuat session, mengarahkan ke onboarding Profil Usaha, lalu Dashboard.
-5. Login email setelah verifikasi tidak meminta OTP.
+3. Registrasi email mengirim tautan verifikasi via Resend dan redirect ke halaman "Cek Email Anda".
+4. Membuka tautan email menampilkan halaman konfirmasi; menekan "Verifikasi Email" mengonsumsi token sekali pakai, membuat session, lalu mengarahkan ke onboarding Profil Usaha dan Dashboard.
+5. Login email setelah verifikasi tidak meminta Magic Link. Login akun belum terverifikasi diarahkan ke halaman Cek Email.
 6. Tombol Google OAuth mengarah ke Google dan callback kembali ke domain deployment.
-7. Logout menghapus cookie (`Set-Cookie` dengan Max-Age=0).
-8. Database menulis user/OTP/OAuth state ke Supabase (tidak ada file `.data`).
-9. Tidak ada error batas ukuran function 250 MB di build log.
-10. Cek Vercel Runtime Logs untuk error koneksi database/Prisma/SMTP.
+7. Fitur lupa password mengirim tautan reset via Resend; reset password menginvalidasi sesi lama (sessionVersion).
+8. Logout menghapus cookie (`Set-Cookie` dengan Max-Age=0).
+9. Database menulis user/token/OAuth state ke Supabase (tidak ada file `.data`).
+10. Tidak ada error batas ukuran function 250 MB di build log.
+11. Cek Vercel Runtime Logs untuk error koneksi database/Prisma/Resend; pastikan tidak ada token atau API key tercatat.
 
 ## 10. Risiko dan batasan
 
@@ -185,7 +185,7 @@ MAIL_FROM=<alamat-gmail>
 - **Native dependency `argon2`**: Vercel menginstal dependency di Linux saat build; pastikan Node.js version konsisten (22.x) antara local dan Vercel.
 - **Connection pool database**: setiap instance function memiliki pool sendiri (default maksimal 3). Gunakan Supabase transaction pooler dan pantau koneksi saat traffic naik.
 - **Rate limit in-memory**: bucket per-IP di `AuthRateLimitService` hanya berlaku per instance function. Untuk skala horizontal, pindahkan ke Redis/Upstash atau store bersama.
-- **Email OTP sinkron**: kegagalan/timeout SMTP akan mengembalikan 503 dan rollback pendaftaran. Pertimbangkan antrean email asinkron bila volume tinggi.
+- **Pengiriman email sinkron (Resend/SMTP legacy)**: kegagalan/timeout pengiriman mengembalikan error aman (503 untuk registrasi/resend verifikasi, respons generik untuk lupa password) dan tidak menyisakan token aktif. Timeout request dibatasi 10–15 detik; pertimbangkan antrean email asinkron bila volume tinggi.
 - **Filesystem**: production tidak boleh memakai `backend/.data` atau data lokal; pastikan `AUTH_LOCAL_FALLBACK` tidak diisi `true`. Fallback data wilayah lokal juga dinonaktifkan saat `NODE_ENV=production`.
 - **Preview OAuth**: domain preview berubah-ubah; Google callback harus didaftarkan atau pengujian OAuth dilakukan di domain staging tetap.
 

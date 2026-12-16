@@ -44,12 +44,16 @@ export type LoginResponse =
       email: string;
     };
 
-export type VerifyEmailResponse = {
+export type VerifyMagicLinkResponse = {
   user: PublicUser;
 };
 
-export type ResendOtpResponse = {
+export type ResendVerificationResponse = {
   success: true;
+  message: string;
+};
+
+export type ForgotPasswordResponse = {
   message: string;
 };
 
@@ -72,19 +76,15 @@ type LogoutResponse = {
   message: string;
 };
 
-type ForgotPasswordResponse = {
-  message: string;
-  resetToken?: string;
-  development?: boolean;
-};
-
 export class AuthApiError extends Error {
   status: number;
+  code?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = "AuthApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -102,23 +102,42 @@ async function request(input: string, init: RequestInit): Promise<Response> {
   }
 }
 
-async function parseErrorResponse(res: Response, fallbackMessage: string) {
+async function parseErrorResponse(
+  res: Response,
+  fallbackMessage: string,
+): Promise<{ message: string; code?: string }> {
   try {
-    const data = (await res.json()) as { message?: string | string[] };
+    const data = (await res.json()) as {
+      message?: string | string[];
+      code?: string;
+    };
     const message = Array.isArray(data.message)
       ? data.message.join(", ")
       : data.message;
 
-    if (message) return message;
+    if (message) {
+      return {
+        message,
+        code: typeof data.code === "string" ? data.code : undefined,
+      };
+    }
   } catch {
     // fall through to status-based fallback
   }
 
   if (res.status === 502 || res.status === 503 || res.status === 504) {
-    return "Server API (port 4000) belum berjalan atau tidak dapat dihubungi.";
+    return {
+      message:
+        "Server API (port 4000) belum berjalan atau tidak dapat dihubungi.",
+    };
   }
 
-  return fallbackMessage;
+  return { message: fallbackMessage };
+}
+
+async function fail(res: Response, fallbackMessage: string): Promise<never> {
+  const { message, code } = await parseErrorResponse(res, fallbackMessage);
+  throw new AuthApiError(message, res.status, code);
 }
 
 export async function register(
@@ -131,8 +150,7 @@ export async function register(
   });
 
   if (!res.ok) {
-    const message = await parseErrorResponse(res, "Gagal mendaftarkan akun");
-    throw new AuthApiError(message, res.status);
+    await fail(res, "Gagal mendaftarkan akun");
   }
 
   return res.json();
@@ -146,41 +164,39 @@ export async function login(payload: LoginPayload): Promise<LoginResponse> {
   });
 
   if (!res.ok) {
-    const message = await parseErrorResponse(res, "Login gagal");
-    throw new AuthApiError(message, res.status);
+    await fail(res, "Login gagal");
   }
 
   return res.json();
 }
 
-export async function verifyEmail(payload: {
-  email: string;
-  otp: string;
-}): Promise<VerifyEmailResponse> {
-  const res = await request("/auth/verify-email", {
+export async function verifyMagicLink(
+  token: string,
+): Promise<VerifyMagicLinkResponse> {
+  const res = await request("/auth/verify-magic-link", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ token }),
   });
 
   if (!res.ok) {
-    const message = await parseErrorResponse(res, "Verifikasi email gagal");
-    throw new AuthApiError(message, res.status);
+    await fail(res, "Verifikasi email gagal");
   }
 
   return res.json();
 }
 
-export async function resendOtp(email: string): Promise<ResendOtpResponse> {
-  const res = await request("/auth/resend-otp", {
+export async function resendVerification(
+  email: string,
+): Promise<ResendVerificationResponse> {
+  const res = await request("/auth/resend-verification", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email }),
   });
 
   if (!res.ok) {
-    const message = await parseErrorResponse(res, "Gagal mengirim ulang kode");
-    throw new AuthApiError(message, res.status);
+    await fail(res, "Gagal mengirim ulang tautan verifikasi");
   }
 
   return res.json();
@@ -192,8 +208,7 @@ export async function me(): Promise<MeResponse> {
   });
 
   if (!res.ok) {
-    const message = await parseErrorResponse(res, "Gagal memeriksa sesi");
-    throw new AuthApiError(message, res.status);
+    await fail(res, "Gagal memeriksa sesi");
   }
 
   return res.json();
@@ -205,8 +220,7 @@ export async function getBusinessProfile(): Promise<BusinessProfileResponse> {
   });
 
   if (!res.ok) {
-    const message = await parseErrorResponse(res, "Gagal memuat profil usaha");
-    throw new AuthApiError(message, res.status);
+    await fail(res, "Gagal memuat profil usaha");
   }
 
   return res.json();
@@ -222,8 +236,7 @@ export async function updateBusinessProfile(
   });
 
   if (!res.ok) {
-    const message = await parseErrorResponse(res, "Gagal menyimpan profil usaha");
-    throw new AuthApiError(message, res.status);
+    await fail(res, "Gagal menyimpan profil usaha");
   }
 
   return res.json();
@@ -235,14 +248,15 @@ export async function logout(): Promise<LogoutResponse> {
   });
 
   if (!res.ok) {
-    const message = await parseErrorResponse(res, "Gagal logout");
-    throw new AuthApiError(message, res.status);
+    await fail(res, "Gagal logout");
   }
 
   return res.json();
 }
 
-export async function forgotPassword(email: string): Promise<ForgotPasswordResponse> {
+export async function forgotPassword(
+  email: string,
+): Promise<ForgotPasswordResponse> {
   const res = await request("/auth/forgot-password", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -250,14 +264,16 @@ export async function forgotPassword(email: string): Promise<ForgotPasswordRespo
   });
 
   if (!res.ok) {
-    const message = await parseErrorResponse(res, "Permintaan reset gagal");
-    throw new AuthApiError(message, res.status);
+    await fail(res, "Permintaan reset gagal");
   }
 
   return res.json();
 }
 
-export async function resetPassword(token: string, password: string) {
+export async function resetPassword(
+  token: string,
+  password: string,
+): Promise<{ success: true; message: string }> {
   const res = await request("/auth/reset-password", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -265,9 +281,8 @@ export async function resetPassword(token: string, password: string) {
   });
 
   if (!res.ok) {
-    const message = await parseErrorResponse(res, "Reset kata sandi gagal");
-    throw new AuthApiError(message, res.status);
+    await fail(res, "Reset kata sandi gagal");
   }
 
-  return res.json() as Promise<{ success: true; message: string }>;
+  return res.json();
 }
