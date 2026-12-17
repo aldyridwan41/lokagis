@@ -7,7 +7,7 @@ interface AuthPageProps {
 
 export default async function AuthPage({ searchParams }: AuthPageProps) {
   const { mode, error } = await searchParams;
-  const defaultMode = mode === "register" ? "register" : "login";
+  const defaultMode = mode === "login" ? "login" : "register";
 
   return (
     <>

@@ -7,7 +7,6 @@ import { JwtStrategy } from './jwt.strategy.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { MailService } from './mail.service.js';
 import { EmailVerificationService } from './email-verification.service.js';
-import { PasswordResetService } from './password-reset.service.js';
 import { AuthRateLimitService } from './auth-rate-limit.service.js';
 import { GoogleOAuthService } from './google-oauth.service.js';
 
@@ -41,7 +40,6 @@ type JwtExpiresIn = `${number}${'ms' | 's' | 'm' | 'h' | 'd' | 'w' | 'y'}`;
     JwtAuthGuard,
     MailService,
     EmailVerificationService,
-    PasswordResetService,
     AuthRateLimitService,
     GoogleOAuthService,
   ],

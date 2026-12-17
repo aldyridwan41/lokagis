@@ -1,21 +1,24 @@
-import { IsEmail, IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+
+type TransformParams = {
+  value: unknown;
+};
+
+function trimString({ value }: TransformParams): unknown {
+  return typeof value === 'string' ? value.trim() : value;
+}
 
 export class RegisterDto {
   @IsString()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(trimString)
   @IsNotEmpty()
   @MaxLength(100)
   fullName: string;
 
   @IsEmail()
+  @Transform(trimString)
   @IsNotEmpty()
   @MaxLength(254)
   email: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(8)
-  @MaxLength(128)
-  password: string;
 }

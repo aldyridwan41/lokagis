@@ -1,15 +1,18 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, MaxLength } from 'class-validator';
+
+type TransformParams = {
+  value: unknown;
+};
+
+function trimString({ value }: TransformParams): unknown {
+  return typeof value === 'string' ? value.trim() : value;
+}
 
 export class LoginDto {
   @IsEmail()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(trimString)
   @IsNotEmpty()
   @MaxLength(254)
   email: string;
-
-  @IsString()
-  @IsNotEmpty({ message: 'Kata sandi wajib diisi' })
-  @MaxLength(128)
-  password: string;
 }

@@ -92,8 +92,8 @@ export default function MagicLinkConfirmCard() {
         toast.error(err.message);
       } else {
         setStatus("invalid");
-        setErrorMessage("Verifikasi email gagal. Silakan coba lagi.");
-        toast.error("Verifikasi email gagal. Silakan coba lagi.");
+        setErrorMessage("Konfirmasi tautan gagal. Silakan coba lagi.");
+        toast.error("Konfirmasi tautan gagal. Silakan coba lagi.");
       }
     }
   };
@@ -119,7 +119,7 @@ export default function MagicLinkConfirmCard() {
           Verifikasi Berhasil
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-neutral-400">
-          Email Anda telah diverifikasi. Anda akan diarahkan ke halaman
+          Tautan berhasil dikonfirmasi. Anda akan diarahkan ke halaman
           berikutnya secara otomatis.
         </p>
         <a
@@ -143,10 +143,10 @@ export default function MagicLinkConfirmCard() {
           : "Tautan Tidak Valid";
     const defaultMessage =
       status === "expired"
-        ? "Tautan verifikasi ini sudah kedaluwarsa. Masuk untuk meminta tautan verifikasi baru."
+        ? "Tautan ini sudah kedaluwarsa. Kembali ke halaman masuk untuk meminta tautan baru."
         : status === "used"
-          ? "Tautan verifikasi ini sudah pernah digunakan. Silakan masuk ke akun Anda."
-          : "Tautan verifikasi tidak valid. Periksa kembali email yang Anda terima.";
+          ? "Tautan ini sudah pernah digunakan. Silakan masuk untuk meminta tautan baru."
+          : "Tautan tidak valid. Periksa kembali email yang Anda terima.";
 
     return (
       <div className="w-full max-w-md rounded-3xl border border-neutral-800 bg-gradient-to-b from-neutral-900 via-neutral-900 to-neutral-800 p-8 text-center shadow-xl sm:px-10">
@@ -164,8 +164,7 @@ export default function MagicLinkConfirmCard() {
           {errorMessage || defaultMessage}
         </p>
         <p className="mt-2 text-xs leading-relaxed text-neutral-500">
-          Masuk menggunakan email dan kata sandi Anda untuk mendapatkan tautan
-          verifikasi baru.
+          Kembali ke halaman masuk untuk meminta tautan baru.
         </p>
         <Link
           href="/auth?mode=login"
@@ -193,8 +192,8 @@ export default function MagicLinkConfirmCard() {
           Konfirmasi Verifikasi Email
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-neutral-400">
-          Tekan tombol di bawah ini untuk memverifikasi alamat email Anda dan
-          melanjutkan ke pengaturan Profil Usaha.
+          Tekan tombol di bawah ini untuk mengonfirmasi tautan dan melanjutkan
+          ke akun LokaGIS Anda.
         </p>
       </div>
 

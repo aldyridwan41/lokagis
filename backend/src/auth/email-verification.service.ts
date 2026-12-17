@@ -122,9 +122,18 @@ export class EmailVerificationService {
           throw new BadRequestException(MAGIC_LINK_INVALID);
         }
 
+        const currentUser = await tx.user.findUnique({
+          where: { id: record.userId },
+          select: { emailVerifiedAt: true },
+        });
+
+        if (!currentUser) {
+          throw new BadRequestException(MAGIC_LINK_INVALID);
+        }
+
         return tx.user.update({
           where: { id: record.userId },
-          data: { emailVerifiedAt: now },
+          data: { emailVerifiedAt: currentUser.emailVerifiedAt ?? now },
           include: { businessProfile: true },
         });
       });
