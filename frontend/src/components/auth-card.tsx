@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Globe, Mail, Loader2, User } from "lucide-react";
 import { toast } from "sonner";
 import { AuthApiError, getGoogleAuthUrl, login, register } from "@/lib/api/auth";
@@ -48,6 +49,10 @@ export default function AuthCard({
   );
 
   const isLogin = mode === "login";
+
+  useEffect(() => {
+    setMode(defaultMode);
+  }, [defaultMode]);
 
   const clearFieldError = (field: keyof FieldErrors) => {
     setErrors((prev) => ({ ...prev, [field]: undefined }));
@@ -134,19 +139,9 @@ export default function AuthCard({
     }
   };
 
-  const toggleMode = () => {
-    const nextMode = isLogin ? "register" : "login";
-    setMode(nextMode);
+  const clearModeErrors = () => {
     setErrors({});
     setSubmitError("");
-
-    if (typeof window !== "undefined") {
-      window.history.replaceState(
-        null,
-        "",
-        nextMode === "login" ? "/auth?mode=login" : "/auth",
-      );
-    }
   };
 
   const handleGoogleAuth = () => {
@@ -228,35 +223,10 @@ export default function AuthCard({
           <h1 className="text-[22px] leading-tight tracking-tight font-semibold text-neutral-50">
             {isLogin ? "Masuk ke LokaGIS" : "Daftar LokaGIS"}
           </h1>
-          <p className="mt-2 text-sm font-normal text-neutral-400">
-            {isLogin ? (
-              <>
-                Belum punya akun?{" "}
-                <button
-                  type="button"
-                  onClick={toggleMode}
-                  className="font-medium text-emerald-400 hover:text-emerald-300"
-                >
-                  Daftar
-                </button>
-              </>
-            ) : (
-              <>
-                Sudah punya akun?{" "}
-                <button
-                  type="button"
-                  onClick={toggleMode}
-                  className="font-medium text-emerald-400 hover:text-emerald-300"
-                >
-                  Masuk
-                </button>
-              </>
-            )}
-          </p>
-          <p className="mt-1.5 text-xs text-neutral-500 max-w-xs mx-auto leading-relaxed">
+          <p className="mt-2 text-sm font-normal text-neutral-400 max-w-xs mx-auto leading-relaxed">
             {isLogin
-              ? "Masukkan email Anda untuk menerima tautan masuk ke LokaGIS."
-              : "Buat akun gratis untuk mengakses peta potensi pasar UMKM Kota Makassar."}
+              ? "Masuk ke akun Anda tanpa password."
+              : "Buat akun untuk mulai menggunakan LokaGIS."}
           </p>
         </div>
 
@@ -353,47 +323,8 @@ export default function AuthCard({
             )}
           >
             {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {isLoading
-              ? "Memproses..."
-              : isLogin
-                ? "Kirim Magic Link"
-                : "Lanjutkan dengan Email"}
+            {isLoading ? "Memproses..." : isLogin ? "Masuk" : "Daftar"}
           </button>
-
-          {/* Free plan info block (register mode) */}
-          {!isLogin && (
-            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.03] px-4 py-3">
-              <p className="text-[11px] font-medium text-emerald-400 uppercase tracking-wider mb-2">
-                Paket Gratis mencakup:
-              </p>
-              <ul className="space-y-1">
-                {[
-                  "Akses peta potensi pasar",
-                  "Visualisasi persebaran UMKM",
-                  "Visualisasi kepadatan penduduk",
-                  "Analisis berbasis prompt dengan batas penggunaan bulanan",
-                  "Dashboard dasar",
-                ].map((item) => (
-                  <li
-                    key={item}
-                    className="text-[12px] text-neutral-400 flex items-start gap-1.5"
-                  >
-                    <span className="text-emerald-400 mt-0.5">✓</span>
-                    {item}
-                  </li>
-                ))}
-              </ul>
-              <p className="text-[11px] text-neutral-500 mt-2">
-                Tidak perlu kartu kredit. Batalkan kapan saja.
-              </p>
-            </div>
-          )}
-
-          {/* Upgrade note */}
-          <p className="text-[11px] text-neutral-500 text-center">
-            Anda dapat meningkatkan paket ke Pro kapan saja setelah masuk ke
-            platform.
-          </p>
 
           {/* Divider */}
           <div className="flex items-center gap-4 text-xs text-neutral-500">
@@ -433,9 +364,29 @@ export default function AuthCard({
                   d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917"
                 />
               </svg>
-              Lanjutkan dengan Google
+              {isLogin ? "Masuk dengan Google" : "Daftar dengan Google"}
             </button>
           </div>
+
+          {/* Auth mode switch */}
+          <p className="text-center text-sm text-neutral-400">
+            {isLogin ? "Belum punya akun?" : "Sudah punya akun?"}{" "}
+            <Link
+              href={isLogin ? "/auth" : "/auth?mode=login"}
+              onClick={clearModeErrors}
+              className="font-medium text-emerald-400 hover:text-emerald-300"
+            >
+              {isLogin ? "Daftar" : "Masuk"}
+            </Link>
+          </p>
+
+          {/* Free plan summary (register mode) */}
+          {!isLogin && (
+            <p className="text-[11px] leading-relaxed text-neutral-500 text-center">
+              Paket Gratis mencakup akses peta potensi pasar, visualisasi UMKM
+              dan kepadatan penduduk, serta analisis AI terbatas.
+            </p>
+          )}
 
           {/* Footer legal text */}
           <p className="pt-1 text-[11px] leading-relaxed text-neutral-500 text-center">
