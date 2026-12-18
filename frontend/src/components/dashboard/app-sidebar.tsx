@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   BarChart3,
+  LayoutDashboard,
   ChevronLeft,
   ChevronRight,
   Info,
@@ -15,10 +16,12 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { LokaGisLogo } from "@/components/brand/lokagis-logo";
 
 export type TabKey =
+  | "dashboard"
   | "peta"
   | "ranking"
   | "bandingkan"
@@ -34,6 +37,7 @@ type AppSidebarProps = {
 };
 
 const navItems = [
+  { key: "dashboard" as TabKey, label: "Dashboard", icon: LayoutDashboard },
   { key: "peta" as TabKey, label: "Peta Potensi", icon: Map },
   { key: "ranking" as TabKey, label: "Ranking Kecamatan", icon: BarChart3 },
   { key: "bandingkan" as TabKey, label: "Bandingkan Wilayah", icon: Scale },
@@ -275,6 +279,8 @@ export default function AppSidebar({
     getServerSidebarCollapsed
   );
   const [mobileOpen, setMobileOpen] = useState(false);
+  const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     notifyLeafletResize();
@@ -309,8 +315,20 @@ export default function AppSidebar({
     writeSidebarCollapsed(!collapsed);
   };
 
-  const handleMobileTabChange = (tab: TabKey) => {
+  const handleNavigateTab = (tab: TabKey) => {
+    if (tab === "dashboard") {
+      router.push("/dashboard");
+      return;
+    }
+    if (pathname !== "/dashboard/peta") {
+      router.push(`/dashboard/peta#${tab}`);
+      return;
+    }
     onTabChange(tab);
+  };
+
+  const handleMobileTabChange = (tab: TabKey) => {
+    handleNavigateTab(tab);
     setMobileOpen(false);
   };
 
@@ -434,7 +452,7 @@ export default function AppSidebar({
         <SidebarNav
           activeTab={activeTab}
           compact={collapsed}
-          onSelect={onTabChange}
+          onSelect={handleNavigateTab}
         />
         <SidebarFooter
           activeTab={activeTab}
