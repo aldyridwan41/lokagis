@@ -10,7 +10,6 @@ import {
   Database,
   ExternalLink,
   Info,
-  Loader2,
   Map,
   MapPin,
   MapPinned,
