@@ -1,12 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { Globe, Mail, Lock, Eye, EyeOff, Loader2, User } from "lucide-react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Globe, Mail, Loader2, User } from "lucide-react";
 import { toast } from "sonner";
 import { AuthApiError, getGoogleAuthUrl, login, register } from "@/lib/api/auth";
-import { syncLegacyBusinessProfile } from "@/lib/legacy-business-profile";
 import { cn } from "@/lib/utils";
-import ForgotPasswordDialog from "@/components/forgot-password-dialog";
 
 interface AuthCardProps {
   defaultMode?: "login" | "register";
@@ -15,7 +14,7 @@ interface AuthCardProps {
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   google_account_exists:
-    "Email ini sudah terdaftar menggunakan email dan kata sandi. Silakan masuk menggunakan metode tersebut.",
+    "Email ini sudah terdaftar. Silakan masuk menggunakan Magic Link email.",
   google_email_not_verified:
     "Email akun Google Anda belum terverifikasi, sehingga pendaftaran otomatis tidak dapat dilanjutkan.",
   oauth_state_invalid:
@@ -29,23 +28,17 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
 interface FieldErrors {
   namaLengkap?: string;
   email?: string;
-  password?: string;
-  confirmPassword?: string;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function AuthCard({
-  defaultMode = "login",
+  defaultMode = "register",
   initialError,
 }: AuthCardProps) {
   const [mode, setMode] = useState<"login" | "register">(defaultMode);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [namaLengkap, setNamaLengkap] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitError, setSubmitError] = useState(() =>
@@ -57,67 +50,40 @@ export default function AuthCard({
 
   const isLogin = mode === "login";
 
+  useEffect(() => {
+    setMode(defaultMode);
+  }, [defaultMode]);
+
   const clearFieldError = (field: keyof FieldErrors) => {
     setErrors((prev) => ({ ...prev, [field]: undefined }));
     setSubmitError("");
   };
 
+  const validateEmail = (errs: FieldErrors): void => {
+    if (!email.trim()) {
+      errs.email = "Email wajib diisi.";
+    } else if (!EMAIL_REGEX.test(email.trim())) {
+      errs.email = "Format email tidak valid.";
+    }
+  };
+
   const validateRegister = (): boolean => {
     const errs: FieldErrors = {};
-    let valid = true;
 
     if (!namaLengkap.trim()) {
       errs.namaLengkap = "Nama lengkap wajib diisi.";
-      valid = false;
     }
 
-    if (!email.trim()) {
-      errs.email = "Email wajib diisi.";
-      valid = false;
-    } else if (!EMAIL_REGEX.test(email.trim())) {
-      errs.email = "Format email tidak valid.";
-      valid = false;
-    }
-
-    if (!password) {
-      errs.password = "Kata sandi wajib diisi.";
-      valid = false;
-    } else if (password.length < 8) {
-      errs.password = "Kata sandi minimal 8 karakter.";
-      valid = false;
-    }
-
-    if (!confirmPassword) {
-      errs.confirmPassword = "Konfirmasi kata sandi wajib diisi.";
-      valid = false;
-    } else if (password !== confirmPassword) {
-      errs.confirmPassword = "Kata sandi tidak cocok.";
-      valid = false;
-    }
-
+    validateEmail(errs);
     setErrors(errs);
-    return valid;
+    return Object.keys(errs).length === 0;
   };
 
   const validateLogin = (): boolean => {
     const errs: FieldErrors = {};
-    let valid = true;
-
-    if (!email.trim()) {
-      errs.email = "Email wajib diisi.";
-      valid = false;
-    } else if (!EMAIL_REGEX.test(email.trim())) {
-      errs.email = "Format email tidak valid.";
-      valid = false;
-    }
-
-    if (!password) {
-      errs.password = "Kata sandi wajib diisi.";
-      valid = false;
-    }
-
+    validateEmail(errs);
     setErrors(errs);
-    return valid;
+    return Object.keys(errs).length === 0;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -132,35 +98,21 @@ export default function AuthCard({
     }
 
     setIsLoading(true);
+    const targetEmail = email.trim();
 
     try {
       if (isLogin) {
-        const response = await login({
-          email: email.trim(),
-          password,
-        });
-        if ("requiresEmailVerification" in response) {
-          toast.info("Verifikasi email diperlukan sebelum masuk.");
-          window.location.href = `/auth/check-email?email=${encodeURIComponent(
-            response.email,
-          )}`;
-          return;
-        }
-        const { user: resolvedUser, migrated } =
-          await syncLegacyBusinessProfile(response.user);
-        if (migrated) {
-          toast.success("Profil usaha Anda berhasil disinkronkan.");
-        } else {
-          toast.success("Login berhasil. Selamat datang di LokaGIS.");
-        }
-        window.location.href = resolvedUser.hasCompletedBusinessProfile
-          ? "/dashboard"
-          : "/dashboard/profil-usaha";
+        await login({ email: targetEmail });
+        toast.success(
+          "Jika email terdaftar, tautan masuk telah dikirim ke email Anda.",
+        );
+        window.location.href = `/auth/check-email?email=${encodeURIComponent(
+          targetEmail,
+        )}&mode=login`;
       } else {
         const response = await register({
           fullName: namaLengkap.trim(),
-          email: email.trim(),
-          password,
+          email: targetEmail,
         });
         toast.success(
           "Pendaftaran berhasil. Tautan verifikasi telah dikirim ke email Anda.",
@@ -174,9 +126,6 @@ export default function AuthCard({
         if (!isLogin && error.status === 409) {
           setErrors((prev) => ({ ...prev, email: error.message }));
           toast.error(error.message);
-        } else if (isLogin && error.status === 401) {
-          setSubmitError("Login gagal. Email atau kata sandi salah.");
-          toast.error("Login gagal. Email atau kata sandi salah.");
         } else {
           setSubmitError(error.message);
           toast.error(error.message);
@@ -190,8 +139,7 @@ export default function AuthCard({
     }
   };
 
-  const toggleMode = () => {
-    setMode(isLogin ? "register" : "login");
+  const clearModeErrors = () => {
     setErrors({});
     setSubmitError("");
   };
@@ -275,35 +223,10 @@ export default function AuthCard({
           <h1 className="text-[22px] leading-tight tracking-tight font-semibold text-neutral-50">
             {isLogin ? "Masuk ke LokaGIS" : "Daftar LokaGIS"}
           </h1>
-          <p className="mt-2 text-sm font-normal text-neutral-400">
-            {isLogin ? (
-              <>
-                Belum punya akun?{" "}
-                <button
-                  type="button"
-                  onClick={toggleMode}
-                  className="font-medium text-emerald-400 hover:text-emerald-300"
-                >
-                  Daftar
-                </button>
-              </>
-            ) : (
-              <>
-                Sudah punya akun?{" "}
-                <button
-                  type="button"
-                  onClick={toggleMode}
-                  className="font-medium text-emerald-400 hover:text-emerald-300"
-                >
-                  Masuk
-                </button>
-              </>
-            )}
-          </p>
-          <p className="mt-1.5 text-xs text-neutral-500 max-w-xs mx-auto leading-relaxed">
+          <p className="mt-2 text-sm font-normal text-neutral-400 max-w-xs mx-auto leading-relaxed">
             {isLogin
-              ? "Akses peta potensi pasar UMKM Kota Makassar dan temukan peluang usaha berdasarkan data yang lebih terukur."
-              : "Buat akun gratis untuk mengakses peta potensi pasar UMKM Kota Makassar."}
+              ? "Masuk ke akun Anda tanpa password."
+              : "Buat akun untuk mulai menggunakan LokaGIS."}
           </p>
         </div>
 
@@ -337,6 +260,7 @@ export default function AuthCard({
                 <input
                   id="namaLengkap"
                   type="text"
+                  autoComplete="name"
                   value={namaLengkap}
                   onChange={(e) => {
                     setNamaLengkap(e.target.value);
@@ -373,6 +297,7 @@ export default function AuthCard({
               <input
                 id="email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
@@ -388,117 +313,6 @@ export default function AuthCard({
             )}
           </div>
 
-          {/* Password */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="password"
-                className="block text-xs font-medium uppercase tracking-[0.16em] text-neutral-400"
-              >
-                Kata Sandi
-              </label>
-              {isLogin && (
-                <ForgotPasswordDialog defaultEmail={email} />
-              )}
-            </div>
-            <div
-              className={cn(
-                "flex items-center rounded-xl border bg-neutral-950/60 px-3 py-2.5 text-sm text-neutral-100 shadow-inner shadow-black/40 transition-colors",
-                errors.password
-                  ? "border-red-500/60 focus-within:border-red-500 focus-within:ring-1 focus-within:ring-red-500/70"
-                  : "border-neutral-800 focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500/70"
-              )}
-            >
-              <Lock
-                className="h-4 w-4 text-neutral-500"
-                strokeWidth={1.5}
-              />
-              <input
-                id="password"
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  clearFieldError("password");
-                }}
-                placeholder={
-                  isLogin ? "Masukkan kata sandi" : "Buat kata sandi"
-                }
-                required
-                minLength={8}
-                className="ml-3 flex-1 bg-transparent text-sm font-normal text-neutral-100 placeholder:text-neutral-600 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="ml-2 rounded-full px-2 py-1 text-[11px] font-medium text-neutral-400 hover:bg-neutral-800/80 hover:text-neutral-100 transition"
-              >
-                {showPassword ? (
-                  <EyeOff className="h-4 w-4" />
-                ) : (
-                  <Eye className="h-4 w-4" />
-                )}
-              </button>
-            </div>
-            {errors.password && (
-              <p className="text-xs text-red-400 mt-1">{errors.password}</p>
-            )}
-          </div>
-
-          {/* Konfirmasi Password (register only) */}
-          {!isLogin && (
-            <div className="space-y-2">
-              <label
-                htmlFor="confirmPassword"
-                className="block text-xs font-medium uppercase tracking-[0.16em] text-neutral-400"
-              >
-                Konfirmasi Kata Sandi
-              </label>
-              <div
-                className={cn(
-                  "flex items-center rounded-xl border bg-neutral-950/60 px-3 py-2.5 text-sm text-neutral-100 shadow-inner shadow-black/40 transition-colors",
-                  errors.confirmPassword
-                    ? "border-red-500/60 focus-within:border-red-500 focus-within:ring-1 focus-within:ring-red-500/70"
-                    : "border-neutral-800 focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500/70"
-                )}
-              >
-                <Lock
-                  className="h-4 w-4 text-neutral-500"
-                  strokeWidth={1.5}
-                />
-                <input
-                  id="confirmPassword"
-                  type={showConfirmPassword ? "text" : "password"}
-                  value={confirmPassword}
-                  onChange={(e) => {
-                    setConfirmPassword(e.target.value);
-                    clearFieldError("confirmPassword");
-                  }}
-                  placeholder="Ulangi kata sandi"
-                  required
-                  minLength={8}
-                  className="ml-3 flex-1 bg-transparent text-sm font-normal text-neutral-100 placeholder:text-neutral-600 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="ml-2 rounded-full px-2 py-1 text-[11px] font-medium text-neutral-400 hover:bg-neutral-800/80 hover:text-neutral-100 transition"
-                >
-                  {showConfirmPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-              {errors.confirmPassword && (
-                <p className="text-xs text-red-400 mt-1">
-                  {errors.confirmPassword}
-                </p>
-              )}
-            </div>
-          )}
-
           {/* Primary button */}
           <button
             type="submit"
@@ -509,47 +323,8 @@ export default function AuthCard({
             )}
           >
             {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {isLoading
-              ? "Memproses..."
-              : isLogin
-                ? "Masuk"
-                : "Daftar"}
+            {isLoading ? "Memproses..." : isLogin ? "Masuk" : "Daftar"}
           </button>
-
-          {/* Free plan info block (register mode) */}
-          {!isLogin && (
-            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.03] px-4 py-3">
-              <p className="text-[11px] font-medium text-emerald-400 uppercase tracking-wider mb-2">
-                Paket Gratis mencakup:
-              </p>
-              <ul className="space-y-1">
-                {[
-                  "Akses peta potensi pasar",
-                  "Visualisasi persebaran UMKM",
-                  "Visualisasi kepadatan penduduk",
-                  "Analisis berbasis prompt dengan batas penggunaan bulanan",
-                  "Dashboard dasar",
-                ].map((item) => (
-                  <li
-                    key={item}
-                    className="text-[12px] text-neutral-400 flex items-start gap-1.5"
-                  >
-                    <span className="text-emerald-400 mt-0.5">✓</span>
-                    {item}
-                  </li>
-                ))}
-              </ul>
-              <p className="text-[11px] text-neutral-500 mt-2">
-                Tidak perlu kartu kredit. Batalkan kapan saja.
-              </p>
-            </div>
-          )}
-
-          {/* Upgrade note */}
-          <p className="text-[11px] text-neutral-500 text-center">
-            Anda dapat meningkatkan paket ke Pro kapan saja setelah masuk ke
-            platform.
-          </p>
 
           {/* Divider */}
           <div className="flex items-center gap-4 text-xs text-neutral-500">
@@ -592,6 +367,26 @@ export default function AuthCard({
               {isLogin ? "Masuk dengan Google" : "Daftar dengan Google"}
             </button>
           </div>
+
+          {/* Auth mode switch */}
+          <p className="text-center text-sm text-neutral-400">
+            {isLogin ? "Belum punya akun?" : "Sudah punya akun?"}{" "}
+            <Link
+              href={isLogin ? "/auth" : "/auth?mode=login"}
+              onClick={clearModeErrors}
+              className="font-medium text-emerald-400 hover:text-emerald-300"
+            >
+              {isLogin ? "Daftar" : "Masuk"}
+            </Link>
+          </p>
+
+          {/* Free plan summary (register mode) */}
+          {!isLogin && (
+            <p className="text-[11px] leading-relaxed text-neutral-500 text-center">
+              Paket Gratis mencakup akses peta potensi pasar, visualisasi UMKM
+              dan kepadatan penduduk, serta analisis AI terbatas.
+            </p>
+          )}
 
           {/* Footer legal text */}
           <p className="pt-1 text-[11px] leading-relaxed text-neutral-500 text-center">

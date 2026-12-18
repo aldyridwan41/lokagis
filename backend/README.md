@@ -25,7 +25,7 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
-## Konfigurasi Autentikasi LokaGIS (Magic Link, Reset Password & Google OAuth)
+## Konfigurasi Autentikasi LokaGIS (Magic Link Passwordless & Google OAuth)
 
 Panduan deployment Vercel/Services, environment variables production, Supabase, Resend, dan migrasi Hybrid/VPS tersedia di [`../docs/vercel-deployment.md`](../docs/vercel-deployment.md).
 
@@ -40,7 +40,7 @@ MAIL_FROM="LokaGIS <no-reply@lokagis.com>"
 FRONTEND_URL=http://localhost:3000
 ```
 
-- Registrasi email dan reset password memakai tautan Magic Link yang dikirim melalui Resend Email API. Token disimpan sebagai hash di PostgreSQL, berlaku 15 menit, dan hanya dapat digunakan sekali.
+- Registrasi dan login email memakai tautan Magic Link passwordless yang dikirim melalui Resend Email API. Token disimpan sebagai hash di PostgreSQL, berlaku 15 menit, dan hanya dapat digunakan sekali. Endpoint reset password lama sudah dinonaktifkan (`410 Gone`) dan tabel/data lama tidak dihapus.
 - `RESEND_API_KEY` hanya berada di backend; jangan pernah diletakkan di frontend atau env `NEXT_PUBLIC_*`.
 - `MAIL_FROM` menggunakan domain `lokagis.com` yang sudah terverifikasi di Resend.
 - Konfigurasi SMTP lama (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`) tetap dipertahankan sementara sebagai fallback jika `EMAIL_PROVIDER=smtp`, tetapi bukan jalur utama untuk pengiriman email baru.

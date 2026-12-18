@@ -3,12 +3,10 @@ const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 type RegisterPayload = {
   fullName: string;
   email: string;
-  password: string;
 };
 
 type LoginPayload = {
   email: string;
-  password: string;
 };
 
 export type BusinessProfile = {
@@ -35,14 +33,10 @@ export type RegisterResponse = {
   email: string;
 };
 
-export type LoginResponse =
-  | {
-      user: PublicUser;
-    }
-  | {
-      requiresEmailVerification: true;
-      email: string;
-    };
+export type LoginResponse = {
+  success: true;
+  message: string;
+};
 
 export type VerifyMagicLinkResponse = {
   user: PublicUser;
@@ -50,10 +44,6 @@ export type VerifyMagicLinkResponse = {
 
 export type ResendVerificationResponse = {
   success: true;
-  message: string;
-};
-
-export type ForgotPasswordResponse = {
   message: string;
 };
 
@@ -164,7 +154,7 @@ export async function login(payload: LoginPayload): Promise<LoginResponse> {
   });
 
   if (!res.ok) {
-    await fail(res, "Login gagal");
+    await fail(res, "Gagal mengirim tautan");
   }
 
   return res.json();
@@ -196,7 +186,7 @@ export async function resendVerification(
   });
 
   if (!res.ok) {
-    await fail(res, "Gagal mengirim ulang tautan verifikasi");
+    await fail(res, "Gagal mengirim ulang tautan");
   }
 
   return res.json();
@@ -249,39 +239,6 @@ export async function logout(): Promise<LogoutResponse> {
 
   if (!res.ok) {
     await fail(res, "Gagal logout");
-  }
-
-  return res.json();
-}
-
-export async function forgotPassword(
-  email: string,
-): Promise<ForgotPasswordResponse> {
-  const res = await request("/auth/forgot-password", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
-  });
-
-  if (!res.ok) {
-    await fail(res, "Permintaan reset gagal");
-  }
-
-  return res.json();
-}
-
-export async function resetPassword(
-  token: string,
-  password: string,
-): Promise<{ success: true; message: string }> {
-  const res = await request("/auth/reset-password", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token, password }),
-  });
-
-  if (!res.ok) {
-    await fail(res, "Reset kata sandi gagal");
   }
 
   return res.json();

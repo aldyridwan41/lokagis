@@ -84,7 +84,7 @@ File `vercel.json` di root:
 | `MAIL_FROM` | Tidak | Ya | Alamat pengirim, gunakan domain `lokagis.com` yang terverifikasi di Resend: `LokaGIS <no-reply@lokagis.com>`. |
 | `COOKIE_SECURE` | Tidak | Ya (production) | Isi `true` untuk HTTPS Vercel. Backend juga otomatis `secure` di production kecuali diset `false`. |
 | `CORS_ORIGIN` | Tidak | Disarankan | Isi origin publik, contoh `https://<domain>`. Bila kosong di production, CORS lintas-origin dinonaktifkan; same-origin Vercel Services tetap bekerja. |
-| `FRONTEND_URL` | Tidak | Ya | URL publik frontend tanpa trailing slash, contoh `https://<domain>`. Dipakai untuk redirect OAuth, tautan Magic Link, dan tautan reset password. |
+| `FRONTEND_URL` | Tidak | Ya | URL publik frontend tanpa trailing slash, contoh `https://<domain>`. Dipakai untuk redirect OAuth dan tautan Magic Link. |
 | `GOOGLE_CLIENT_ID` | Tidak (tapi backend-only) | Ya untuk Google OAuth | Client ID OAuth Google. |
 | `GOOGLE_CLIENT_SECRET` | Ya | Ya untuk Google OAuth | Client secret Google, hanya di backend. |
 | `GOOGLE_CALLBACK_URL` | Tidak | Ya untuk Google OAuth | `https://<domain>/api/auth/google/callback`. |
@@ -116,6 +116,8 @@ pnpm -C backend exec prisma migrate dev
 ```
 
 - Migration terbaru menambahkan tabel `email_verification_tokens`, `password_reset_tokens`, dan kolom `users.sessionVersion`; tabel `email_otps` lama beserta datanya tetap dipertahankan (tidak dihapus).
+- Alur passwordless memakai kembali `email_verification_tokens` untuk tautan registrasi dan login, sehingga tidak memerlukan migration baru. Kolom `users.passwordHash` tetap nullable dan nilai hash pengguna lama tidak diubah.
+- Tabel `password_reset_tokens` beserta datanya tetap dipertahankan meskipun endpoint reset password lama sudah dinonaktifkan.
 - Dalam deployment Vercel, jangan menjalankan `prisma migrate deploy` otomatis di build function tanpa persetujuan; lakukan sebagai langkah rilis terpisah.
 - Pool per instance dibatasi `DATABASE_POOL_MAX` (default 3) untuk menghindari kehabisan koneksi pada serverless.
 
@@ -149,9 +151,9 @@ FRONTEND_URL=https://<domain>
 
 - Domain `lokagis.com` harus sudah terverifikasi di Resend sehingga pengirim `no-reply@lokagis.com` valid.
 - `RESEND_API_KEY` hanya berada di environment backend dan tidak boleh muncul di log, frontend, atau repository.
-- Registrasi email dan reset password mengirim tautan melalui Resend Email API. Tautan Magic Link mengarah ke `${FRONTEND_URL}/auth/verify-email#token=...`, sedangkan reset password ke `${FRONTEND_URL}/auth/reset-password#token=...`. Token berada di URL fragment sehingga tidak dikirim ke server/referer.
-- Token disimpan sebagai hash SHA-256 di PostgreSQL, berlaku 15 menit, dan dikonsumsi secara atomik sekali pakai.
-- Jika pengiriman Resend gagal, backend mengembalikan error aman (503 untuk registrasi/resend verifikasi) dan tidak meninggalkan token aktif; untuk lupa password respons tetap generik untuk mencegah enumerasi.
+- Registrasi dan login email mengirim tautan Magic Link melalui Resend Email API. Tautan mengarah ke `${FRONTEND_URL}/auth/verify-email#token=...`. Token berada di URL fragment sehingga tidak dikirim ke server/referer.
+- Token disimpan sebagai hash SHA-256 di PostgreSQL, berlaku 15 menit, dan dikonsumsi secara atomik sekali pakai. Token lama diinvalidasi saat tautan baru diterbitkan.
+- Jika pengiriman Resend gagal, backend mengembalikan error aman (503 untuk registrasi/resend verifikasi) atau respons generik untuk login dan tidak meninggalkan token aktif. Endpoint reset password lama mengembalikan `410 Gone`.
 - Konfigurasi SMTP lama (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`) dipertahankan sementara sebagai fallback dengan `EMAIL_PROVIDER=smtp` sampai Resend teruji penuh. Jangan menggunakan Gmail SMTP untuk pengiriman email baru di production.
 - Untuk pengujian lokal tanpa mengirim email nyata, `RESEND_API_BASE_URL` dapat diarahkan ke mock server Resend; default-nya `https://api.resend.com`.
 
@@ -165,12 +167,12 @@ FRONTEND_URL=https://<domain>
 
 1. `GET https://<domain>/api/auth/me` tanpa cookie mengembalikan `401` (bukan 404/502).
 2. Halaman utama, `/auth`, `/dashboard`, `/potensi-pasar` dapat dibuka.
-3. Registrasi email mengirim tautan verifikasi via Resend dan redirect ke halaman "Cek Email Anda".
-4. Membuka tautan email menampilkan halaman konfirmasi; menekan "Verifikasi Email" mengonsumsi token sekali pakai, membuat session, lalu mengarahkan ke onboarding Profil Usaha dan Dashboard.
-5. Login email setelah verifikasi tidak meminta Magic Link. Login akun belum terverifikasi diarahkan ke halaman Cek Email.
+3. Registrasi dengan nama lengkap dan email (tanpa password) mengirim tautan verifikasi via Resend dan redirect ke halaman "Cek Email Anda".
+4. Membuka tautan email menampilkan halaman konfirmasi; menekan tombol verifikasi mengonsumsi token sekali pakai, membuat session, lalu mengarahkan pengguna baru ke onboarding Profil Usaha dan pengguna dengan profil lengkap ke Dashboard.
+5. Login email mengirim Magic Link via Resend dengan respons generik. Setelah konfirmasi, pengguna dengan Profil Usaha lengkap diarahkan ke Dashboard dan yang belum lengkap ke onboarding.
 6. Tombol Google OAuth mengarah ke Google dan callback kembali ke domain deployment.
-7. Fitur lupa password mengirim tautan reset via Resend; reset password menginvalidasi sesi lama (sessionVersion).
-8. Logout menghapus cookie (`Set-Cookie` dengan Max-Age=0).
+7. Tidak ada input atau tautan lupa password di UI; endpoint reset password lama mengembalikan `410 Gone`.
+8. `sessionVersion` tetap divalidasi dan logout menghapus cookie (`Set-Cookie` dengan Max-Age=0).
 9. Database menulis user/token/OAuth state ke Supabase (tidak ada file `.data`).
 10. Tidak ada error batas ukuran function 250 MB di build log.
 11. Cek Vercel Runtime Logs untuk error koneksi database/Prisma/Resend; pastikan tidak ada token atau API key tercatat.
@@ -185,7 +187,7 @@ FRONTEND_URL=https://<domain>
 - **Native dependency `argon2`**: Vercel menginstal dependency di Linux saat build; pastikan Node.js version konsisten (22.x) antara local dan Vercel.
 - **Connection pool database**: setiap instance function memiliki pool sendiri (default maksimal 3). Gunakan Supabase transaction pooler dan pantau koneksi saat traffic naik.
 - **Rate limit in-memory**: bucket per-IP di `AuthRateLimitService` hanya berlaku per instance function. Untuk skala horizontal, pindahkan ke Redis/Upstash atau store bersama.
-- **Pengiriman email sinkron (Resend/SMTP legacy)**: kegagalan/timeout pengiriman mengembalikan error aman (503 untuk registrasi/resend verifikasi, respons generik untuk lupa password) dan tidak menyisakan token aktif. Timeout request dibatasi 10–15 detik; pertimbangkan antrean email asinkron bila volume tinggi.
+- **Pengiriman email sinkron (Resend/SMTP legacy)**: kegagalan/timeout pengiriman mengembalikan error aman (503 untuk registrasi/resend verifikasi, respons generik untuk login) dan tidak menyisakan token aktif. Timeout request dibatasi 10–15 detik; pertimbangkan antrean email asinkron bila volume tinggi.
 - **Filesystem**: production tidak boleh memakai `backend/.data` atau data lokal; pastikan `AUTH_LOCAL_FALLBACK` tidak diisi `true`. Fallback data wilayah lokal juga dinonaktifkan saat `NODE_ENV=production`.
 - **Preview OAuth**: domain preview berubah-ubah; Google callback harus didaftarkan atau pengujian OAuth dilakukan di domain staging tetap.
 

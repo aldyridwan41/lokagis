@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 
 type MailProvider = 'resend' | 'smtp';
-type EmailPurpose = 'verifikasi' | 'reset kata sandi';
+type EmailPurpose = 'verifikasi' | 'tautan masuk';
 
 interface OutboundEmail {
   to: string;
@@ -172,24 +172,24 @@ export class MailService {
     await this.sendEmail({ to, subject, html, text }, 'verifikasi');
   }
 
-  async sendPasswordResetEmail(
+  async sendLoginEmail(
     to: string,
     fullName: string,
-    resetUrl: string,
+    loginUrl: string,
   ): Promise<void> {
-    const subject = 'Reset Kata Sandi Akun LokaGIS';
+    const subject = 'Tautan Masuk Akun LokaGIS';
     const intro =
-      'Kami menerima permintaan untuk mengatur ulang kata sandi akun LokaGIS Anda. Tekan tombol di bawah ini untuk membuat kata sandi baru.';
+      'Kami menerima permintaan untuk masuk ke akun LokaGIS Anda. Tekan tombol di bawah ini untuk melanjutkan.';
     const validityText =
       'Tautan ini berlaku selama 15 menit dan hanya dapat digunakan sekali.';
     const securityText =
-      'Jika Anda tidak meminta reset kata sandi, abaikan email ini. Kata sandi Anda tidak akan berubah.';
+      'Jika Anda tidak merasa meminta tautan masuk, abaikan email ini.';
 
     const html = buildEmailHtml({
       fullName,
       intro,
-      actionLabel: 'Reset Kata Sandi',
-      actionUrl: resetUrl,
+      actionLabel: 'Masuk ke LokaGIS',
+      actionUrl: loginUrl,
       validityText,
       securityText,
     });
@@ -197,10 +197,10 @@ export class MailService {
     const text = [
       `Halo ${fullName},`,
       '',
-      'Kami menerima permintaan untuk mengatur ulang kata sandi akun LokaGIS Anda.',
+      'Kami menerima permintaan untuk masuk ke akun LokaGIS Anda.',
       '',
-      'Tekan tombol di bawah ini untuk membuat kata sandi baru:',
-      resetUrl,
+      'Tekan tombol di bawah ini untuk melanjutkan:',
+      loginUrl,
       '',
       validityText,
       '',
@@ -210,7 +210,7 @@ export class MailService {
       'Tim LokaGIS',
     ].join('\n');
 
-    await this.sendEmail({ to, subject, html, text }, 'reset kata sandi');
+    await this.sendEmail({ to, subject, html, text }, 'tautan masuk');
   }
 
   private async sendEmail(

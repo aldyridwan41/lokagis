@@ -10,13 +10,18 @@ const RESEND_COOLDOWN_SECONDS = 60;
 
 interface CheckEmailCardProps {
   email: string;
+  mode?: "login" | "register";
 }
 
-export default function CheckEmailCard({ email }: CheckEmailCardProps) {
+export default function CheckEmailCard({
+  email,
+  mode = "register",
+}: CheckEmailCardProps) {
   const [isResending, setIsResending] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
+  const isLogin = mode === "login";
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -42,7 +47,7 @@ export default function CheckEmailCard({ email }: CheckEmailCardProps) {
       const message =
         err instanceof AuthApiError
           ? err.message
-          : "Gagal mengirim ulang tautan verifikasi.";
+          : "Gagal mengirim ulang tautan.";
       setError(message);
       toast.error(message);
     } finally {
@@ -65,13 +70,29 @@ export default function CheckEmailCard({ email }: CheckEmailCardProps) {
           Cek Email Anda
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-neutral-400">
-          Kami telah mengirim tautan verifikasi ke{" "}
+          {isLogin
+            ? "Jika email terdaftar, kami telah mengirim tautan masuk ke "
+            : "Kami telah mengirim tautan verifikasi ke "}
           <span className="font-medium text-neutral-100">{email}</span>
         </p>
         <p className="mt-2 text-xs leading-relaxed text-neutral-500">
-          Buka email dari LokaGIS, lalu tekan tombol{" "}
-          <span className="font-medium text-neutral-300">Verifikasi Email</span>{" "}
-          untuk mengaktifkan akun Anda.
+          {isLogin ? (
+            <>
+              Buka email dari LokaGIS, lalu tekan tombol{" "}
+              <span className="font-medium text-neutral-300">
+                Masuk ke LokaGIS
+              </span>{" "}
+              untuk melanjutkan.
+            </>
+          ) : (
+            <>
+              Buka email dari LokaGIS, lalu tekan tombol{" "}
+              <span className="font-medium text-neutral-300">
+                Verifikasi Email
+              </span>{" "}
+              untuk mengaktifkan akun Anda.
+            </>
+          )}
         </p>
       </div>
 
@@ -118,11 +139,11 @@ export default function CheckEmailCard({ email }: CheckEmailCardProps) {
 
       <div className="mt-4 flex justify-center">
         <Link
-          href="/auth?mode=login"
+          href={isLogin ? "/auth?mode=login" : "/auth"}
           className="inline-flex items-center gap-2 text-xs font-medium text-neutral-400 hover:text-neutral-200 transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Kembali ke halaman masuk
+          {isLogin ? "Kembali ke halaman masuk" : "Kembali ke halaman daftar"}
         </Link>
       </div>
     </div>

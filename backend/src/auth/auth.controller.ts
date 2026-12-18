@@ -19,10 +19,6 @@ import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyMagicLinkDto } from './dto/verify-magic-link.dto.js';
 import { ResendVerificationDto } from './dto/resend-verification.dto.js';
-import {
-  ForgotPasswordDto,
-  ResetPasswordDto,
-} from './dto/password-reset.dto.js';
 import { UpdateBusinessProfileDto } from './dto/business-profile.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { GoogleOAuthFlowError } from './google-oauth.service.js';
@@ -76,25 +72,8 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  async login(
-    @Body() dto: LoginDto,
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    const result = await this.authService.login(dto);
-
-    if ('requiresEmailVerification' in result) {
-      return result;
-    }
-
-    response.cookie(
-      'access_token',
-      result.accessToken,
-      this.getCookieOptions(),
-    );
-
-    return {
-      user: result.user,
-    };
+  login(@Body() dto: LoginDto, @Req() request: Request) {
+    return this.authService.login(dto, this.getClientIp(request));
   }
 
   @Post('verify-email')
@@ -201,21 +180,16 @@ export class AuthController {
   }
 
   @Post('forgot-password')
-  @HttpCode(HttpStatus.OK)
-  forgotPassword(@Body() dto: ForgotPasswordDto, @Req() request: Request) {
-    return this.authService.forgotPassword(
-      dto.email,
-      this.getClientIp(request),
+  forgotPasswordLegacy() {
+    throw new GoneException(
+      'Reset kata sandi sudah tidak digunakan. Silakan gunakan Magic Link email.',
     );
   }
 
   @Post('reset-password')
-  @HttpCode(HttpStatus.OK)
-  resetPassword(@Body() dto: ResetPasswordDto, @Req() request: Request) {
-    return this.authService.resetPassword(
-      dto.token,
-      dto.password,
-      this.getClientIp(request),
+  resetPasswordLegacy() {
+    throw new GoneException(
+      'Reset kata sandi sudah tidak digunakan. Silakan gunakan Magic Link email.',
     );
   }
 
