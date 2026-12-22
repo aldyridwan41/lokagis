@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, type ChangeEvent } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, type ChangeEvent } from "react";
 import {
   Info,
   Map as MapIcon,
@@ -15,10 +15,21 @@ import ProtectedShell, { useAuthUser } from "@/components/dashboard/protected-sh
 import AppSidebar, { type TabKey } from "@/components/dashboard/app-sidebar";
 import ProfilToast from "@/components/dashboard/profil-toast";
 import NavbarAIAgent from "@/components/dashboard/floating-ai-agent";
+import AlternatifWilayahSection from "@/components/dashboard/alternatif-wilayah-section";
+import RankingKecamatanSection from "@/components/dashboard/ranking-kecamatan-section";
 
 const PotentialMapV2 = dynamic(() => import("@/components/dashboard/potential-map-v2"), {
   ssr: false,
 });
+
+const PETA_SECTION_IDS: TabKey[] = [
+  "peta",
+  "alternatif",
+  "ranking",
+  "bandingkan",
+  "tentang",
+  "profil",
+];
 
 import {
   getKecamatanOptions,
@@ -60,9 +71,11 @@ function DashboardContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const hasStartedInitialLoadRef = useRef(false);
 
   const ranking = useMemo(() => overview?.ranking ?? [], [overview]);
   const geojson = overview?.geojson ?? null;
+  const dataValidated = overview?.validationStatus === "validated";
 
   const profileFocus = useMemo(
     () =>
@@ -128,6 +141,8 @@ function DashboardContent() {
   }, []);
 
   useEffect(() => {
+    if (hasStartedInitialLoadRef.current) return;
+    hasStartedInitialLoadRef.current = true;
     void loadData();
     void loadKecamatanOptions();
   }, [loadData, loadKecamatanOptions]);
@@ -148,6 +163,57 @@ function DashboardContent() {
     if (!profileFocus) return;
     setSelection({ kind: "profile" });
   }, [profileFocus, setSelection]);
+
+  const scrollToSection = useCallback(
+    (tab: TabKey, behavior: ScrollBehavior = "smooth") => {
+      if (!PETA_SECTION_IDS.includes(tab)) return;
+      setActiveTab(tab);
+      if (typeof window !== "undefined") {
+        try {
+          window.history.replaceState(
+            null,
+            "",
+            `${window.location.pathname}${window.location.search}#${tab}`,
+          );
+        } catch {
+          // ignore history errors
+        }
+      }
+      const element = document.getElementById(tab);
+      if (element) {
+        element.scrollIntoView({ behavior, block: "start" });
+      }
+    },
+    [],
+  );
+
+  const focusKecamatanAndShowMap = useCallback(
+    (item: KecamatanRankItem) => {
+      selectManualKecamatan(item);
+      setIsPotentialLayerActive(true);
+      scrollToSection("peta", "smooth");
+    },
+    [scrollToSection, selectManualKecamatan],
+  );
+
+  const handleAlternativeOpenOnMap = useCallback(
+    (kecamatanId: string) => {
+      const target = ranking.find((item) => item.id === kecamatanId);
+      if (target) focusKecamatanAndShowMap(target);
+    },
+    [focusKecamatanAndShowMap, ranking],
+  );
+
+  const handleRankingSelect = useCallback(
+    (item: KecamatanRankItem) => {
+      focusKecamatanAndShowMap(item);
+    },
+    [focusKecamatanAndShowMap],
+  );
+
+  const goToMapSection = useCallback(() => {
+    scrollToSection("peta", "smooth");
+  }, [scrollToSection]);
 
   const handleMapKecamatanSelect = useCallback(
     (item: KecamatanRankItem | null) => {
@@ -175,65 +241,101 @@ function DashboardContent() {
     }
   };
 
-  const handleTabChange = useCallback((tab: TabKey) => {
-    if (tab === "profilUsaha") {
-      router.push("/dashboard/profil-usaha");
-      return;
-    }
-    if (tab === "alternatif") {
-      router.push("/dashboard/alternatif-wilayah");
-      return;
-    }
-    if (tab === "ranking") {
-      router.push("/dashboard/ranking-kecamatan");
-      return;
-    }
-    setActiveTab(tab);
-    // Untuk tab lainnya, scroll ke section
-    const element = document.getElementById(tab);
-    if (element) {
-      element.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }, [router]);
+  const handleTabChange = useCallback(
+    (tab: TabKey) => {
+      if (tab === "dashboard") {
+        router.push("/dashboard");
+        return;
+      }
+      if (tab === "profilUsaha") {
+        router.push("/dashboard/profil-usaha");
+        return;
+      }
+      if (!PETA_SECTION_IDS.includes(tab)) return;
+      scrollToSection(tab, "smooth");
+    },
+    [router, scrollToSection],
+  );
 
-  // Restore deep links from Dashboard cards once map data is ready.
+  // Restore deep links from Dashboard cards, old routes, or direct hash URLs.
   useEffect(() => {
     if (loading) return;
-    const hash = decodeURIComponent(window.location.hash.slice(1));
-    if (hash === "ranking") {
-      router.replace("/dashboard/ranking-kecamatan");
-      return;
-    }
-    if (!["peta", "bandingkan", "tentang", "profil"].includes(hash)) return;
-    setActiveTab(hash as TabKey);
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById(hash)?.scrollIntoView({ behavior: "auto", block: "start" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [loading, router]);
+    let frame = 0;
 
-  useEffect(() => {
-    if (loading) return;
-    const sectionIds: TabKey[] = ["peta", "bandingkan", "tentang", "profil"];
-    const observerCallback: IntersectionObserverCallback = (entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          setActiveTab(entry.target.id as TabKey);
-        }
+    const scrollToHash = () => {
+      const hash = decodeURIComponent(window.location.hash.slice(1));
+      if (!PETA_SECTION_IDS.includes(hash as TabKey)) return;
+      const tab = hash as TabKey;
+      setActiveTab(tab);
+      frame = window.requestAnimationFrame(() => {
+        document.getElementById(tab)?.scrollIntoView({
+          behavior: "auto",
+          block: "start",
+        });
       });
     };
 
+    scrollToHash();
+    window.addEventListener("hashchange", scrollToHash);
+
+    return () => {
+      window.removeEventListener("hashchange", scrollToHash);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [loading]);
+
+  useEffect(() => {
+    if (loading) return;
+    const visibility = new Map<string, number>();
+
+    const observerCallback: IntersectionObserverCallback = (entries) => {
+      const nearBottom =
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 4;
+      if (nearBottom) {
+        setActiveTab("profil");
+        return;
+      }
+
+      entries.forEach((entry) => {
+        visibility.set(
+          entry.target.id,
+          entry.isIntersecting ? entry.intersectionRect.height : 0,
+        );
+      });
+
+      const best = PETA_SECTION_IDS.map((id) => ({
+        id,
+        height: visibility.get(id) ?? 0,
+      })).sort((a, b) => b.height - a.height)[0];
+
+      if (best && best.height > 0) {
+        setActiveTab(best.id);
+      }
+    };
+
     const observer = new IntersectionObserver(observerCallback, {
-      rootMargin: "-20% 0px -50% 0px",
-      threshold: 0.1,
+      rootMargin: "-15% 0px -15% 0px",
+      threshold: [0, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1],
     });
 
-    sectionIds.forEach((id) => {
+    PETA_SECTION_IDS.forEach((id) => {
       const el = document.getElementById(id);
       if (el) observer.observe(el);
     });
 
-    return () => observer.disconnect();
+    const handleBottomScroll = () => {
+      const nearBottom =
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 4;
+      if (nearBottom) setActiveTab("profil");
+    };
+    window.addEventListener("scroll", handleBottomScroll, { passive: true });
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", handleBottomScroll);
+    };
   }, [loading]);
 
   const handleLogout = useCallback(async () => {
@@ -262,7 +364,7 @@ function DashboardContent() {
             isLoggingOut={isLoggingOut}
             onLogout={() => void handleLogout()}
           />
-          <main className="min-w-0 max-w-full flex-1 overflow-x-hidden p-6 lg:p-8">
+          <main className="min-w-0 max-w-full flex-1 overflow-x-clip p-6 lg:p-8">
             <div className="flex h-[60vh] items-center justify-center">
               <div className="text-center space-y-4 max-w-md">
                 <div className="h-12 w-12 rounded-full bg-red-500/20 flex items-center justify-center mx-auto">
@@ -299,7 +401,7 @@ function DashboardContent() {
         />
 
         {/* Main Single Page Workspace Content */}
-        <main className="min-w-0 max-w-full flex-1 overflow-x-hidden p-6 lg:p-8 space-y-12">
+        <main className="min-w-0 max-w-full flex-1 overflow-x-clip p-6 lg:p-8 space-y-12">
           {/* Top Bar Status Banner */}
           <div className="sticky top-4 z-40 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#070b11]/90 px-6 py-4 backdrop-blur-xl shadow-2xl">
             <div>
@@ -323,7 +425,7 @@ function DashboardContent() {
           </div>
 
           {/* SECTION 1: PETA POTENSI & DETAIL KECAMATAN */}
-          <section id="peta" className="scroll-mt-24 space-y-4">
+          <section id="peta" className="scroll-mt-40 lg:scroll-mt-28 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
@@ -433,8 +535,29 @@ function DashboardContent() {
             </div>
           </section>
 
-          {/* SECTION 2: BANDINGKAN WILAYAH */}
-          <section id="bandingkan" className="scroll-mt-24 space-y-4">
+          {/* SECTION 2: ALTERNATIF WILAYAH */}
+          <AlternatifWilayahSection
+            focus={activeFocus}
+            ranking={ranking}
+            geojson={geojson}
+            options={kecamatanOptions}
+            dataValidated={dataValidated}
+            loading={loading}
+            onPickFocus={selectManualKecamatan}
+            onOpenOnMap={handleAlternativeOpenOnMap}
+            onGoToMap={goToMapSection}
+          />
+
+          {/* SECTION 3: RANKING KECAMATAN */}
+          <RankingKecamatanSection
+            ranking={ranking}
+            selectedKecamatan={selectedKecamatan}
+            dataValidated={dataValidated}
+            onSelectKecamatan={handleRankingSelect}
+          />
+
+          {/* SECTION 4: BANDINGKAN WILAYAH */}
+          <section id="bandingkan" className="scroll-mt-40 lg:scroll-mt-28 space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">
@@ -551,7 +674,7 @@ function DashboardContent() {
           </section>
 
           {/* SECTION 5: TENTANG DATA */}
-          <section id="tentang" className="scroll-mt-24 space-y-4">
+          <section id="tentang" className="scroll-mt-40 lg:scroll-mt-28 space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">
@@ -603,7 +726,7 @@ function DashboardContent() {
           </section>
 
           {/* SECTION 6: PROFIL AKUN */}
-          <section id="profil" className="scroll-mt-24 space-y-4 pb-12">
+          <section id="profil" className="scroll-mt-40 lg:scroll-mt-28 space-y-4 pb-12">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">

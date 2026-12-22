@@ -48,12 +48,9 @@ const navItems = [
   { key: "profil" as TabKey, label: "Profil Akun", icon: User },
 ];
 
-const PAGE_ROUTES: Partial<Record<TabKey, string>> = {
-  dashboard: "/dashboard",
-  peta: "/dashboard/peta",
-  alternatif: "/dashboard/alternatif-wilayah",
-  ranking: "/dashboard/ranking-kecamatan",
-};
+const DASHBOARD_ROUTE = "/dashboard";
+const PETA_ROUTE = "/dashboard/peta";
+const PROFIL_USAHA_ROUTE = "/dashboard/profil-usaha";
 
 const SIDEBAR_STORAGE_KEY = "lokagis_sidebar_collapsed";
 const SIDEBAR_CHANGE_EVENT = "lokagis-sidebar-change";
@@ -326,18 +323,26 @@ export default function AppSidebar({
   };
 
   const handleNavigateTab = (tab: TabKey) => {
-    const targetRoute = PAGE_ROUTES[tab];
-    if (targetRoute) {
-      if (pathname !== targetRoute) {
-        router.push(targetRoute);
-        return;
+    if (tab === "dashboard") {
+      if (pathname !== DASHBOARD_ROUTE) {
+        router.push(DASHBOARD_ROUTE);
+      } else {
+        onTabChange(tab);
       }
-      onTabChange(tab);
       return;
     }
 
-    if (pathname !== "/dashboard/peta") {
-      router.push(`/dashboard/peta#${tab}`);
+    if (tab === "profilUsaha") {
+      if (pathname !== PROFIL_USAHA_ROUTE) {
+        router.push(PROFIL_USAHA_ROUTE);
+      } else {
+        onTabChange(tab);
+      }
+      return;
+    }
+
+    if (pathname !== PETA_ROUTE) {
+      router.push(`${PETA_ROUTE}#${tab}`);
       return;
     }
     onTabChange(tab);
