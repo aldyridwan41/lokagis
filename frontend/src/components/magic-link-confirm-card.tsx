@@ -1,230 +1,332 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CheckCircle2,
   Clock3,
   Loader2,
-  MailCheck,
+  RefreshCw,
   ShieldAlert,
 } from "lucide-react";
-import { toast } from "sonner";
-import { AuthApiError, verifyMagicLink } from "@/lib/api/auth";
+import { LokaGisLogo } from "@/components/brand/lokagis-logo";
 import { archiveLegacyBusinessProfile } from "@/lib/legacy-business-profile";
+import {
+  checkExistingSession,
+  clearMagicLinkMemory,
+  extractMagicLinkTokenAndClearFragment,
+  verifyPendingMagicLink,
+  type MagicLinkFailureKind,
+  type MagicLinkVerificationOutcome,
+} from "@/lib/magic-link-verification";
 
-type LinkStatus =
-  | "loading"
-  | "confirm"
-  | "verifying"
-  | "success"
-  | "expired"
-  | "used"
-  | "invalid";
+type VerifyPhase = "verifying" | "success" | "error";
+
+const ERROR_TITLES: Record<MagicLinkFailureKind, string> = {
+  expired: "Tautan Sudah Kedaluwarsa",
+  used: "Tautan Sudah Digunakan",
+  invalid: "Tautan Tidak Valid",
+  network: "Koneksi Terputus",
+  rate_limited: "Terlalu Banyak Percobaan",
+};
+
+const ERROR_FALLBACK_MESSAGES: Record<MagicLinkFailureKind, string> = {
+  expired:
+    "Tautan verifikasi sudah kedaluwarsa. Silakan minta tautan baru untuk melanjutkan.",
+  used: "Tautan verifikasi sudah pernah digunakan. Silakan minta tautan baru.",
+  invalid:
+    "Tautan verifikasi tidak valid atau tidak ditemukan. Silakan minta tautan baru.",
+  network:
+    "Tidak dapat terhubung ke server. Periksa koneksi internet Anda, lalu coba lagi.",
+  rate_limited:
+    "Terlalu banyak percobaan verifikasi. Silakan coba lagi beberapa saat lagi.",
+};
+
+const primaryButtonClass =
+  "inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#23262b] px-4 text-sm font-semibold text-white transition-colors hover:border-white/20 hover:bg-[#2b2f35] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer";
 
 export default function MagicLinkConfirmCard() {
-  const [token, setToken] = useState("");
-  const [status, setStatus] = useState<LinkStatus>("loading");
-  const [errorMessage, setErrorMessage] = useState("");
-  const [destination, setDestination] = useState("/dashboard/profil-usaha");
+  const router = useRouter();
+  const [phase, setPhase] = useState<VerifyPhase>("verifying");
+  const [failureKind, setFailureKind] = useState<MagicLinkFailureKind>("invalid");
+  const [message, setMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState(
+    "Verifikasi berhasil. Mengalihkan ke Dashboard...",
+  );
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const rawHash = window.location.hash.startsWith("#")
-        ? window.location.hash.slice(1)
-        : window.location.hash;
-      const params = new URLSearchParams(rawHash);
-      const tokenValue = params.get("token")?.trim();
+  const applyOutcome = useCallback(
+    async (
+      outcome: MagicLinkVerificationOutcome,
+      isActive: () => boolean,
+    ) => {
+      if (!outcome.ok) {
+        if (!isActive()) return;
 
-      if (!tokenValue) {
-        setStatus("invalid");
+        if (outcome.kind === "network") {
+          setFailureKind("network");
+          setMessage(outcome.message);
+          setPhase("error");
+          return;
+        }
+
+        const session = await checkExistingSession();
+        if (!isActive()) return;
+
+        if (session.authenticated) {
+          setSuccessMessage(
+            "Sesi Anda sudah aktif. Mengalihkan ke Dashboard...",
+          );
+          setPhase("success");
+          return;
+        }
+
+        setFailureKind(outcome.kind);
+        setMessage(
+          outcome.message || ERROR_FALLBACK_MESSAGES[outcome.kind],
+        );
+        setPhase("error");
         return;
       }
 
-      setToken(tokenValue);
-      setStatus("confirm");
-    }, 0);
-
-    return () => clearTimeout(timer);
-  }, []);
+      if (!isActive()) return;
+      archiveLegacyBusinessProfile();
+      setSuccessMessage("Verifikasi berhasil. Mengalihkan ke Dashboard...");
+      setPhase("success");
+    },
+    [],
+  );
 
   useEffect(() => {
-    if (status !== "success") return;
-    const timer = setTimeout(() => {
-      window.location.href = destination;
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, [status, destination]);
+    let active = true;
+    const isActive = () => active;
 
-  const handleVerify = async () => {
-    if (!token || status === "verifying") return;
+    const token = extractMagicLinkTokenAndClearFragment();
 
-    setStatus("verifying");
-    setErrorMessage("");
-
-    try {
-      const response = await verifyMagicLink(token);
-      archiveLegacyBusinessProfile();
-      const nextPath = response.user.hasCompletedBusinessProfile
-        ? "/dashboard"
-        : "/dashboard/profil-usaha";
-      setDestination(nextPath);
-      setStatus("success");
-      toast.success("Email berhasil diverifikasi.");
-      window.history.replaceState(null, "", window.location.pathname);
-    } catch (err) {
-      if (err instanceof AuthApiError) {
-        if (
-          err.code === "MAGIC_LINK_EXPIRED" ||
-          err.message.toLowerCase().includes("kedaluwarsa")
-        ) {
-          setStatus("expired");
-        } else if (
-          err.code === "MAGIC_LINK_USED" ||
-          err.message.toLowerCase().includes("sudah digunakan")
-        ) {
-          setStatus("used");
-        } else {
-          setStatus("invalid");
-        }
-        setErrorMessage(err.message);
-        toast.error(err.message);
-      } else {
-        setStatus("invalid");
-        setErrorMessage("Konfirmasi tautan gagal. Silakan coba lagi.");
-        toast.error("Konfirmasi tautan gagal. Silakan coba lagi.");
+    if (token) {
+      const verification = verifyPendingMagicLink();
+      if (verification) {
+        void verification.then((outcome) => applyOutcome(outcome, isActive));
       }
+    } else {
+      void checkExistingSession().then(({ authenticated, networkError }) => {
+        if (!isActive()) return;
+
+        if (authenticated) {
+          setSuccessMessage(
+            "Sesi Anda sudah aktif. Mengalihkan ke Dashboard...",
+          );
+          setPhase("success");
+          return;
+        }
+
+        if (networkError) {
+          setFailureKind("network");
+          setMessage(ERROR_FALLBACK_MESSAGES.network);
+          setPhase("error");
+          return;
+        }
+
+        setFailureKind("invalid");
+        setMessage(
+          "Tautan verifikasi tidak ditemukan pada alamat ini. Silakan minta tautan baru.",
+        );
+        setPhase("error");
+      });
     }
+
+    return () => {
+      active = false;
+    };
+  }, [applyOutcome]);
+
+  useEffect(() => {
+    let active = true;
+
+    const handleHashChange = () => {
+      const token = extractMagicLinkTokenAndClearFragment();
+      if (!token) return;
+
+      setMessage("");
+      setPhase("verifying");
+      const verification = verifyPendingMagicLink();
+      if (verification) {
+        void verification.then((outcome) =>
+          applyOutcome(outcome, () => active),
+        );
+      }
+    };
+
+    window.addEventListener("hashchange", handleHashChange);
+    return () => {
+      active = false;
+      window.removeEventListener("hashchange", handleHashChange);
+    };
+  }, [applyOutcome]);
+
+  useEffect(() => {
+    if (phase !== "success") return;
+    clearMagicLinkMemory();
+    router.replace("/dashboard");
+  }, [phase, router]);
+
+  const handleRetry = () => {
+    const verification = verifyPendingMagicLink({ forceRetry: true });
+    if (!verification) {
+      setFailureKind("invalid");
+      setMessage(
+        "Tautan verifikasi tidak lagi tersedia di memori. Silakan minta tautan baru.",
+      );
+      setPhase("error");
+      return;
+    }
+
+    setMessage("");
+    setPhase("verifying");
+    void verification.then((outcome) =>
+      applyOutcome(outcome, () => true),
+    );
   };
 
-  if (status === "loading") {
+  if (phase === "verifying") {
     return (
-      <div className="w-full max-w-md rounded-3xl border border-neutral-800 bg-neutral-900 p-10 text-center shadow-xl">
-        <Loader2 className="mx-auto h-6 w-6 animate-spin text-emerald-400" />
-        <p className="mt-4 text-sm text-neutral-400">
-          Memeriksa tautan verifikasi...
+      <div
+        role="status"
+        aria-live="polite"
+        className="w-full max-w-[440px] rounded-[28px] border border-white/[0.08] bg-[#121416] px-6 py-10 text-center shadow-[0_24px_80px_rgba(0,0,0,0.45)] sm:px-10 sm:py-12"
+      >
+        <div className="flex justify-center">
+          <LokaGisLogo
+            size="md"
+            showSubtext={false}
+            variant="full"
+            className="justify-center"
+          />
+        </div>
+        <div className="mx-auto mt-7 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-400/25 bg-emerald-400/10 text-emerald-300">
+          <Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" />
+        </div>
+        <h1 className="mt-5 text-[24px] font-semibold leading-tight tracking-tight text-white">
+          Memverifikasi akun...
+        </h1>
+        <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-zinc-400">
+          Mohon tunggu. Kami sedang memverifikasi tautan Anda dengan aman dan
+          menyiapkan sesi LokaGIS.
+        </p>
+        <p className="mx-auto mt-5 max-w-xs rounded-xl border border-white/[0.07] bg-white/[0.025] px-4 py-3 text-xs leading-relaxed text-zinc-500">
+          Jangan tutup halaman ini. Tautan hanya dapat digunakan sekali dan
+          berlaku selama 15 menit.
         </p>
       </div>
     );
   }
 
-  if (status === "success") {
+  if (phase === "success") {
     return (
-      <div className="w-full max-w-md rounded-3xl border border-neutral-800 bg-gradient-to-b from-neutral-900 via-neutral-900 to-neutral-800 p-8 text-center shadow-xl sm:px-10">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-          <CheckCircle2 className="h-7 w-7" />
+      <div
+        role="status"
+        aria-live="polite"
+        className="w-full max-w-[440px] rounded-[28px] border border-white/[0.08] bg-[#121416] px-6 py-10 text-center shadow-[0_24px_80px_rgba(0,0,0,0.45)] sm:px-10 sm:py-12"
+      >
+        <div className="flex justify-center">
+          <LokaGisLogo
+            size="md"
+            showSubtext={false}
+            variant="full"
+            className="justify-center"
+          />
         </div>
-        <h1 className="mt-5 text-[22px] font-semibold tracking-tight text-neutral-50">
+        <div className="mx-auto mt-7 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-400/25 bg-emerald-400/10 text-emerald-300">
+          <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
+        </div>
+        <h1 className="mt-5 text-[24px] font-semibold leading-tight tracking-tight text-white">
           Verifikasi Berhasil
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-neutral-400">
-          Tautan berhasil dikonfirmasi. Anda akan diarahkan ke halaman
-          berikutnya secara otomatis.
+        <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-zinc-400">
+          {successMessage}
         </p>
-        <a
-          href={destination}
-          className="mt-6 inline-flex w-full items-center justify-center rounded-full bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-neutral-900 transition hover:bg-emerald-400"
-        >
-          {destination === "/dashboard"
-            ? "Lanjut ke Dashboard"
-            : "Lanjut ke Profil Usaha"}
-        </a>
-      </div>
-    );
-  }
-
-  if (status === "expired" || status === "used" || status === "invalid") {
-    const title =
-      status === "expired"
-        ? "Tautan Kedaluwarsa"
-        : status === "used"
-          ? "Tautan Sudah Digunakan"
-          : "Tautan Tidak Valid";
-    const defaultMessage =
-      status === "expired"
-        ? "Tautan ini sudah kedaluwarsa. Kembali ke halaman masuk untuk meminta tautan baru."
-        : status === "used"
-          ? "Tautan ini sudah pernah digunakan. Silakan masuk untuk meminta tautan baru."
-          : "Tautan tidak valid. Periksa kembali email yang Anda terima.";
-
-    return (
-      <div className="w-full max-w-md rounded-3xl border border-neutral-800 bg-gradient-to-b from-neutral-900 via-neutral-900 to-neutral-800 p-8 text-center shadow-xl sm:px-10">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-300">
-          {status === "expired" ? (
-            <Clock3 className="h-7 w-7" />
-          ) : (
-            <ShieldAlert className="h-7 w-7" />
-          )}
+        <div className="mx-auto mt-6 inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-4 py-2.5 text-xs text-zinc-400">
+          <Loader2
+            className="h-3.5 w-3.5 animate-spin text-emerald-300"
+            aria-hidden="true"
+          />
+          Mengarahkan ke Dashboard...
         </div>
-        <h1 className="mt-5 text-[22px] font-semibold tracking-tight text-neutral-50">
-          {title}
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-neutral-400">
-          {errorMessage || defaultMessage}
-        </p>
-        <p className="mt-2 text-xs leading-relaxed text-neutral-500">
-          Kembali ke halaman masuk untuk meminta tautan baru.
-        </p>
-        <Link
-          href="/auth?mode=login"
-          className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-neutral-900 transition hover:bg-emerald-400"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Kembali ke Halaman Masuk
-        </Link>
       </div>
     );
   }
+
+  const errorTitle = ERROR_TITLES[failureKind];
+  const errorMessage = message || ERROR_FALLBACK_MESSAGES[failureKind];
+  const isNetworkError = failureKind === "network";
 
   return (
-    <div className="w-full max-w-md rounded-3xl border border-neutral-800 bg-gradient-to-b from-neutral-900 via-neutral-900 to-neutral-800 p-6 pt-8 pb-8 shadow-xl sm:px-10 sm:py-10">
+    <div
+      role="alert"
+      className="w-full max-w-[440px] rounded-[28px] border border-white/[0.08] bg-[#121416] px-6 py-10 text-center shadow-[0_24px_80px_rgba(0,0,0,0.45)] sm:px-10 sm:py-12"
+    >
       <div className="flex justify-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-neutral-900 shadow-[0_0_0_1px_rgba(82,82,91,0.7)]">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-neutral-950">
-            <MailCheck className="h-6 w-6 text-emerald-400" strokeWidth={1.5} />
-          </div>
-        </div>
+        <LokaGisLogo
+          size="md"
+          showSubtext={false}
+          variant="full"
+          className="justify-center"
+        />
       </div>
-
-      <div className="mt-6 text-center">
-        <h1 className="text-[22px] font-semibold leading-tight tracking-tight text-neutral-50">
-          Konfirmasi Verifikasi Email
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-neutral-400">
-          Tekan tombol di bawah ini untuk mengonfirmasi tautan dan melanjutkan
-          ke akun LokaGIS Anda.
-        </p>
-      </div>
-
-      <div className="mt-6 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] px-4 py-3 text-center text-xs text-emerald-300">
-        Tautan ini hanya dapat digunakan sekali dan berlaku selama 15 menit.
-      </div>
-
-      {errorMessage && (
-        <div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm text-red-400">
-          {errorMessage}
-        </div>
-      )}
-
-      <button
-        type="button"
-        onClick={() => void handleVerify()}
-        disabled={status === "verifying"}
-        className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-neutral-900 shadow-[0_14px_35px_rgba(16,185,129,0.45)] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
+      <div
+        className={`mx-auto mt-7 flex h-14 w-14 items-center justify-center rounded-2xl border ${
+          failureKind === "expired" || failureKind === "rate_limited"
+            ? "border-amber-400/25 bg-amber-400/10 text-amber-300"
+            : "border-rose-400/25 bg-rose-400/10 text-rose-300"
+        }`}
       >
-        {status === "verifying" && <Loader2 className="h-4 w-4 animate-spin" />}
-        {status === "verifying" ? "Memverifikasi..." : "Verifikasi Email"}
-      </button>
+        {failureKind === "expired" ? (
+          <Clock3 className="h-7 w-7" aria-hidden="true" />
+        ) : failureKind === "network" ? (
+          <RefreshCw className="h-7 w-7" aria-hidden="true" />
+        ) : (
+          <ShieldAlert className="h-7 w-7" aria-hidden="true" />
+        )}
+      </div>
+      <h1 className="mt-5 text-[24px] font-semibold leading-tight tracking-tight text-white">
+        {errorTitle}
+      </h1>
+      <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-zinc-400">
+        {errorMessage}
+      </p>
+      <p className="mx-auto mt-3 max-w-sm text-xs leading-relaxed text-zinc-500">
+        {isNetworkError
+          ? "Tautan Anda tetap tersimpan sementara di memori halaman ini. Coba lagi atau minta tautan baru."
+          : "Demi keamanan, setiap tautan hanya dapat digunakan sekali. Minta tautan baru untuk melanjutkan."}
+      </p>
 
-      <div className="mt-4 flex justify-center">
+      <div className="mt-7 space-y-3">
+        {isNetworkError && (
+          <button
+            type="button"
+            onClick={handleRetry}
+            className={primaryButtonClass}
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Coba Lagi
+          </button>
+        )}
         <Link
           href="/auth?mode=login"
-          className="inline-flex items-center gap-2 text-xs font-medium text-neutral-400 hover:text-neutral-200 transition-colors"
+          className={`${primaryButtonClass} no-underline`}
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Kembali ke halaman masuk
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Minta Tautan Baru
         </Link>
+        {!isNetworkError && (
+          <Link
+            href="/auth"
+            className="inline-flex items-center justify-center text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-300"
+          >
+            Kembali ke halaman daftar
+          </Link>
+        )}
       </div>
     </div>
   );

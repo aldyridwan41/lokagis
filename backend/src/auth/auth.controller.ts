@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   GoneException,
+  Header,
   HttpCode,
   HttpStatus,
   Post,
@@ -92,6 +93,7 @@ export class AuthController {
 
   @Post('verify-magic-link')
   @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
   async verifyMagicLink(
     @Body() dto: VerifyMagicLinkDto,
     @Req() request: Request,
@@ -206,6 +208,7 @@ export class AuthController {
 
   @Get('me')
   @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'no-store')
   getMe(@Req() request: AuthenticatedRequest) {
     return this.authService.getMe(request.user.userId);
   }

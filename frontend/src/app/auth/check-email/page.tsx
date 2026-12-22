@@ -5,8 +5,11 @@ import CheckEmailCard from "@/components/check-email-card";
 
 export const metadata: Metadata = {
   title: "Cek Email Anda | LokaGIS",
+  referrer: "no-referrer",
   robots: { index: false, follow: false },
 };
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface CheckEmailPageProps {
   searchParams: Promise<{ email?: string; mode?: string }>;
@@ -16,21 +19,16 @@ export default async function CheckEmailPage({
   searchParams,
 }: CheckEmailPageProps) {
   const { email, mode } = await searchParams;
+  const initialMode = mode === "login" ? "login" : "register";
+  const targetEmail = email?.trim() ?? "";
 
-  if (!email || !email.includes("@")) {
-    redirect("/auth");
+  if (!targetEmail || !EMAIL_REGEX.test(targetEmail)) {
+    redirect(initialMode === "login" ? "/auth?mode=login" : "/auth");
   }
 
-  const initialMode = mode === "login" ? "login" : "register";
-
   return (
-    <AuthPageFrame
-      backHref={initialMode === "login" ? "/auth?mode=login" : "/auth"}
-      backLabel={
-        initialMode === "login" ? "Kembali ke Masuk" : "Kembali ke Daftar"
-      }
-    >
-      <CheckEmailCard email={email} mode={initialMode} />
+    <AuthPageFrame>
+      <CheckEmailCard email={targetEmail} mode={initialMode} />
     </AuthPageFrame>
   );
 }

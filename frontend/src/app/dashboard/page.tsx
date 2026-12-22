@@ -346,7 +346,7 @@ function DashboardHomeContent() {
 
 export default function DashboardHomePage() {
   return (
-    <ProtectedShell requireCompletedProfile>
+    <ProtectedShell>
       <DashboardHomeContent />
     </ProtectedShell>
   );

@@ -17,6 +17,16 @@ interface OutboundEmail {
   text: string;
 }
 
+interface EmailTemplateInput {
+  title: string;
+  fullName: string;
+  intro: string;
+  actionLabel: string;
+  actionUrl: string;
+  validityText: string;
+  securityText: string;
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
     switch (character) {
@@ -36,32 +46,120 @@ function escapeHtml(value: string): string {
   });
 }
 
-function buildEmailHtml(input: {
-  fullName: string;
-  intro: string;
-  actionLabel: string;
-  actionUrl: string;
-  validityText: string;
-  securityText: string;
-}): string {
+function buildEmailHtml(input: EmailTemplateInput): string {
+  const safeTitle = escapeHtml(input.title);
   const safeName = escapeHtml(input.fullName);
+  const safeIntro = escapeHtml(input.intro);
+  const safeActionLabel = escapeHtml(input.actionLabel);
   const safeUrl = escapeHtml(input.actionUrl);
+  const safeValidity = escapeHtml(input.validityText);
+  const safeSecurity = escapeHtml(input.securityText);
+  const year = new Date().getFullYear();
 
-  return `
-    <div style="margin:0;padding:24px;background-color:#0b1220;font-family:Arial,Helvetica,sans-serif;color:#e5e7eb;">
-      <div style="max-width:560px;margin:0 auto;background-color:#111827;border:1px solid #1f2937;border-radius:16px;padding:32px;">
-        <div style="margin:0 0 20px;font-size:22px;line-height:28px;font-weight:700;color:#34d399;">LokaGIS</div>
-        <p style="margin:0 0 12px;font-size:14px;line-height:22px;">Halo ${safeName},</p>
-        <p style="margin:0 0 20px;font-size:14px;line-height:22px;">${input.intro}</p>
-        <div style="margin:24px 0;text-align:center;">
-          <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 28px;border-radius:10px;background-color:#10b981;color:#03110b;font-size:14px;line-height:20px;font-weight:700;text-decoration:none;">${input.actionLabel}</a>
-        </div>
-        <p style="margin:0 0 12px;font-size:14px;line-height:22px;">${input.validityText}</p>
-        <p style="margin:0 0 24px;font-size:13px;line-height:20px;color:#9ca3af;">${input.securityText}</p>
-        <p style="margin:0;font-size:14px;line-height:22px;">Salam,<br/>Tim LokaGIS</p>
-      </div>
-    </div>
-  `.trim();
+  return `<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${safeTitle}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f3f5f4;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f5f4;padding:24px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e4e7e5;border-radius:16px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;">
+            <tr>
+              <td style="padding:26px 32px 10px 32px;text-align:center;">
+                <div style="font-size:20px;line-height:24px;font-weight:800;letter-spacing:0.08em;color:#111827;">LOKA<span style="color:#059669;">GIS</span></div>
+                <div style="margin-top:5px;font-size:10px;line-height:14px;letter-spacing:0.16em;text-transform:uppercase;color:#6b7280;">Market Intelligence GIS</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="height:3px;font-size:0;line-height:0;background-color:#059669;">&nbsp;</td>
+            </tr>
+            <tr>
+              <td style="padding:30px 32px 8px 32px;text-align:center;">
+                <h1 style="margin:0;font-size:26px;line-height:34px;font-weight:700;color:#111827;">${safeTitle}</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:12px 32px 0 32px;font-size:15px;line-height:24px;color:#374151;">
+                <p style="margin:0 0 14px 0;">Halo ${safeName},</p>
+                <p style="margin:0 0 14px 0;">${safeIntro}</p>
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="padding:14px 32px 8px 32px;">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td style="border-radius:10px;background-color:#047857;">
+                      <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 28px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">${safeActionLabel}</a>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:12px 32px 0 32px;text-align:center;font-size:13px;line-height:21px;color:#4b5563;">${safeValidity}</td>
+            </tr>
+            <tr>
+              <td style="padding:24px 32px 0 32px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td style="border-top:1px solid #e5e7eb;padding-top:18px;font-size:12px;line-height:19px;color:#6b7280;text-align:center;">
+                      <p style="margin:0 0 8px 0;">Tombol tidak berfungsi? Salin dan tempel tautan berikut ke browser Anda:</p>
+                      <p style="margin:0;word-break:break-all;"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#047857;text-decoration:underline;">${safeUrl}</a></p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:22px 32px 0 32px;font-size:12px;line-height:19px;color:#6b7280;">${safeSecurity}</td>
+            </tr>
+            <tr>
+              <td style="padding:26px 32px 28px 32px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td style="border-top:1px solid #e5e7eb;padding-top:16px;font-size:11px;line-height:18px;color:#9ca3af;text-align:center;">
+                      <p style="margin:0;">Email ini dikirim otomatis oleh LokaGIS. Mohon tidak membalas email ini.</p>
+                      <p style="margin:6px 0 0 0;">&copy; ${year} LokaGIS &middot; Market Intelligence GIS</p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
+function buildEmailText(input: EmailTemplateInput): string {
+  return [
+    `LOKAGIS - Market Intelligence GIS`,
+    '',
+    input.title,
+    '',
+    `Halo ${input.fullName},`,
+    '',
+    input.intro,
+    '',
+    `${input.actionLabel}:`,
+    input.actionUrl,
+    '',
+    input.validityText,
+    '',
+    'Tombol tidak berfungsi? Salin dan tempel tautan berikut ke browser Anda:',
+    input.actionUrl,
+    '',
+    input.securityText,
+    '',
+    'Email ini dikirim otomatis oleh LokaGIS. Mohon tidak membalas email ini.',
+    `© ${new Date().getFullYear()} LokaGIS - Market Intelligence GIS`,
+  ].join('\n');
 }
 
 @Injectable()
@@ -86,9 +184,13 @@ export class MailService {
     const pass = this.configService.get<string>('SMTP_PASSWORD');
     const secureSetting = this.configService.get<string>('SMTP_SECURE');
 
-    this.from =
-      this.configService.get<string>('MAIL_FROM')?.trim() ||
-      'LokaGIS <no-reply@lokagis.com>';
+    this.from = this.configService.get<string>('MAIL_FROM')?.trim() || '';
+    if (!this.from) {
+      this.logger.warn(
+        'MAIL_FROM belum dikonfigurasi; pengiriman email dinonaktifkan sampai domain pengirim terverifikasi diatur.',
+      );
+    }
+
     this.resendApiKey = resendApiKey;
     this.resendBaseUrl = (
       this.configService.get<string>('RESEND_API_BASE_URL')?.trim() ||
@@ -126,6 +228,7 @@ export class MailService {
   }
 
   isConfigured(): boolean {
+    if (!this.from) return false;
     return this.provider === 'resend'
       ? Boolean(this.resendApiKey)
       : this.transporter !== null;
@@ -136,40 +239,29 @@ export class MailService {
     fullName: string,
     verificationUrl: string,
   ): Promise<void> {
-    const subject = 'Verifikasi Email Akun LokaGIS';
-    const intro =
-      'Terima kasih telah mendaftar di LokaGIS. Tekan tombol di bawah ini untuk memverifikasi alamat email Anda.';
-    const validityText =
-      'Tautan ini berlaku selama 15 menit dan hanya dapat digunakan sekali.';
-    const securityText =
-      'Jika Anda tidak merasa melakukan pendaftaran, abaikan email ini.';
-
-    const html = buildEmailHtml({
+    const subject = 'Selamat Datang di LokaGIS';
+    const input: EmailTemplateInput = {
+      title: 'Selamat Datang di LokaGIS',
       fullName,
-      intro,
-      actionLabel: 'Verifikasi Email',
+      intro:
+        'Terima kasih telah mendaftar di LokaGIS. Tekan tombol di bawah ini untuk memverifikasi email Anda dan langsung masuk ke Dashboard.',
+      actionLabel: 'Verifikasi dan Masuk ke LokaGIS',
       actionUrl: verificationUrl,
-      validityText,
-      securityText,
-    });
+      validityText:
+        'Tautan ini berlaku selama 15 menit dan hanya dapat digunakan sekali.',
+      securityText:
+        'Jika Anda tidak merasa membuat pendaftaran ini, abaikan email ini dan jangan meneruskan tautan kepada siapa pun. Tidak ada perubahan yang dilakukan pada akun Anda.',
+    };
 
-    const text = [
-      `Halo ${fullName},`,
-      '',
-      'Terima kasih telah mendaftar di LokaGIS.',
-      '',
-      'Tekan tombol di bawah ini untuk memverifikasi alamat email Anda:',
-      verificationUrl,
-      '',
-      validityText,
-      '',
-      securityText,
-      '',
-      'Salam,',
-      'Tim LokaGIS',
-    ].join('\n');
-
-    await this.sendEmail({ to, subject, html, text }, 'verifikasi');
+    await this.sendEmail(
+      {
+        to,
+        subject,
+        html: buildEmailHtml(input),
+        text: buildEmailText(input),
+      },
+      'verifikasi',
+    );
   }
 
   async sendLoginEmail(
@@ -177,40 +269,29 @@ export class MailService {
     fullName: string,
     loginUrl: string,
   ): Promise<void> {
-    const subject = 'Tautan Masuk Akun LokaGIS';
-    const intro =
-      'Kami menerima permintaan untuk masuk ke akun LokaGIS Anda. Tekan tombol di bawah ini untuk melanjutkan.';
-    const validityText =
-      'Tautan ini berlaku selama 15 menit dan hanya dapat digunakan sekali.';
-    const securityText =
-      'Jika Anda tidak merasa meminta tautan masuk, abaikan email ini.';
-
-    const html = buildEmailHtml({
+    const subject = 'Selamat Datang Kembali di LokaGIS';
+    const input: EmailTemplateInput = {
+      title: 'Selamat Datang Kembali',
       fullName,
-      intro,
+      intro:
+        'Kami menerima permintaan untuk masuk ke akun LokaGIS Anda. Tekan tombol di bawah ini untuk membuka sesi Anda dengan aman.',
       actionLabel: 'Masuk ke LokaGIS',
       actionUrl: loginUrl,
-      validityText,
-      securityText,
-    });
+      validityText:
+        'Tautan ini berlaku selama 15 menit dan hanya dapat digunakan sekali.',
+      securityText:
+        'Jika Anda tidak merasa meminta tautan masuk ini, abaikan email ini dan jangan meneruskan tautan kepada siapa pun. Tautan ini dapat mengakses akun Anda.',
+    };
 
-    const text = [
-      `Halo ${fullName},`,
-      '',
-      'Kami menerima permintaan untuk masuk ke akun LokaGIS Anda.',
-      '',
-      'Tekan tombol di bawah ini untuk melanjutkan:',
-      loginUrl,
-      '',
-      validityText,
-      '',
-      securityText,
-      '',
-      'Salam,',
-      'Tim LokaGIS',
-    ].join('\n');
-
-    await this.sendEmail({ to, subject, html, text }, 'tautan masuk');
+    await this.sendEmail(
+      {
+        to,
+        subject,
+        html: buildEmailHtml(input),
+        text: buildEmailText(input),
+      },
+      'tautan masuk',
+    );
   }
 
   private async sendEmail(
@@ -229,9 +310,9 @@ export class MailService {
     message: OutboundEmail,
     purpose: EmailPurpose,
   ): Promise<void> {
-    if (!this.resendApiKey) {
+    if (!this.resendApiKey || !this.from) {
       this.logger.error(
-        'RESEND_API_KEY belum dikonfigurasi; email tidak dapat dikirim.',
+        'Konfigurasi Resend atau MAIL_FROM belum lengkap; email tidak dapat dikirim.',
       );
       throw new ServiceUnavailableException(
         'Layanan email belum dikonfigurasi. Silakan coba lagi nanti.',
@@ -290,8 +371,10 @@ export class MailService {
     message: OutboundEmail,
     purpose: EmailPurpose,
   ): Promise<void> {
-    if (!this.transporter) {
-      this.logger.error('SMTP belum dikonfigurasi; email tidak dapat dikirim.');
+    if (!this.transporter || !this.from) {
+      this.logger.error(
+        'Konfigurasi SMTP atau MAIL_FROM belum lengkap; email tidak dapat dikirim.',
+      );
       throw new ServiceUnavailableException(
         'Layanan email belum dikonfigurasi. Silakan coba lagi nanti.',
       );

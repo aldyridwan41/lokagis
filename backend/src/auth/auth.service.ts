@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -117,11 +116,16 @@ export class AuthService {
     try {
       const existingUser = await this.prisma.user.findUnique({
         where: { email },
-        select: { id: true },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          emailVerifiedAt: true,
+        },
       });
 
       if (existingUser) {
-        throw new ConflictException('Email sudah terdaftar');
+        return this.handleExistingAccountRegistration(existingUser, ip);
       }
 
       let user: MagicLinkUserInput;
@@ -142,7 +146,21 @@ export class AuthService {
         });
       } catch (error: unknown) {
         if (this.getErrorCode(error) === 'P2002') {
-          throw new ConflictException('Email sudah terdaftar');
+          const racedUser = await this.prisma.user.findUnique({
+            where: { email },
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              emailVerifiedAt: true,
+            },
+          });
+          if (racedUser) {
+            return this.handleExistingAccountRegistration(racedUser, ip);
+          }
+          throw new ServiceUnavailableException(
+            'Pendaftaran tidak dapat diproses. Silakan coba lagi.',
+          );
         }
         throw error;
       }
@@ -365,11 +383,9 @@ export class AuthService {
         const resolved = await this.resolveGoogleUser(identity);
         const session = await this.createSessionResult(resolved.user);
 
-        const redirectUrl = resolved.user.hasCompletedBusinessProfile
-          ? `${frontendUrl}/dashboard`
-          : `${frontendUrl}/dashboard/profil-usaha${
-              resolved.isNewAccount ? '?newAccount=1' : ''
-            }`;
+        const redirectUrl = `${frontendUrl}/dashboard${
+          resolved.isNewAccount ? '?newAccount=1' : ''
+        }`;
 
         return {
           accessToken: session.accessToken,
@@ -543,6 +559,21 @@ export class AuthService {
         profile,
       };
     }
+  }
+
+  private async handleExistingAccountRegistration(
+    user: MagicLinkUserInput,
+    ip: string,
+  ) {
+    this.rateLimitService.assertResendAllowed(user.email, ip);
+    await this.assertMagicLinkQuota(user.id);
+    this.rateLimitService.recordResendCooldown(user.email);
+    await this.sendMagicLinkForUser(user);
+
+    return {
+      requiresEmailVerification: true as const,
+      email: user.email,
+    };
   }
 
   private async assertMagicLinkQuota(userId: string): Promise<void> {

@@ -1,5 +1,11 @@
 import type { NextConfig } from "next";
 
+const AUTH_SECURITY_HEADERS = [
+  { key: "Referrer-Policy", value: "no-referrer" },
+  { key: "X-Robots-Tag", value: "noindex, nofollow" },
+  { key: "Cache-Control", value: "no-store" },
+];
+
 const nextConfig: NextConfig = {
   async rewrites() {
     const configuredApiOrigin = process.env.API_INTERNAL_URL?.trim().replace(/\/+$/, "");
@@ -17,6 +23,18 @@ const nextConfig: NextConfig = {
       {
         source: "/api/:path*",
         destination: `${apiOrigin}/:path*`,
+      },
+    ];
+  },
+  async headers() {
+    return [
+      {
+        source: "/auth",
+        headers: AUTH_SECURITY_HEADERS,
+      },
+      {
+        source: "/auth/:path*",
+        headers: AUTH_SECURITY_HEADERS,
       },
     ];
   },
