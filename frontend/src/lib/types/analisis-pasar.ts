@@ -3,6 +3,8 @@
  * Single source of truth antara Frontend, Backend, dan AI Agent.
  */
 
+import type { GeoJsonCollectionLike } from "@/lib/alternatif-wilayah";
+
 export type IndicatorKey =
   | "kepadatan_penduduk"
   | "jumlah_umkm_kompetitor"
@@ -46,9 +48,12 @@ export interface KecamatanRankItem {
   ringkasanData: RingkasanDataWilayah;
 }
 
+export type DataValidationStatus = "validated" | "pending" | "unvalidated";
+
 export interface OverviewResponsePayload {
   ranking: KecamatanRankItem[];
-  geojson: any;
+  geojson: GeoJsonCollectionLike | null;
+  validationStatus?: DataValidationStatus | string;
 }
 
 export interface AnalysisRequestPayload {

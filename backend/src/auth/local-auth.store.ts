@@ -4,10 +4,15 @@ import { basename, join } from 'node:path';
 import { ConflictException } from '@nestjs/common';
 
 export interface LocalBusinessProfileRecord {
-  namaUsaha: string;
-  alamatUsaha: string;
-  kecamatanUsaha: string;
+  namaUsaha: string | null;
+  alamatUsaha: string | null;
+  kecamatanUsaha: string | null;
   belumMemilikiLokasi: boolean;
+  memilikiUsahaKuliner: boolean | null;
+  kecamatanUsahaId: string | null;
+  kecamatanDiminatiId: string | null;
+  kecamatanDomisiliId: string | null;
+  alamatRumah: string | null;
 }
 
 export interface LocalUserRecord {

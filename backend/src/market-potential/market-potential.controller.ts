@@ -2,6 +2,7 @@ import { Body, Controller, Get, Post } from "@nestjs/common";
 import { MarketPotentialService } from "./market-potential.service.js";
 import { WilayahDataService } from "./wilayah-data.service.js";
 import { AnalisisPotensiPasarDto, JelaskanAIDto } from "./dto/analisis.dto.js";
+import { KECAMATAN_OPTIONS } from "../common/kecamatan-options.js";
 
 @Controller("market-potential")
 export class MarketPotentialController {
@@ -29,5 +30,13 @@ export class MarketPotentialController {
   @Get("kecamatan")
   async kecamatan() {
     return this.wilayahData.daftarKecamatan();
+  }
+
+  @Get("kecamatan/options")
+  getKecamatanOptions() {
+    return KECAMATAN_OPTIONS.map((item) => ({
+      id: item.id,
+      nama: item.nama,
+    }));
   }
 }

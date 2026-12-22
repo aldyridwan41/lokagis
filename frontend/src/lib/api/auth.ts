@@ -10,10 +10,27 @@ type LoginPayload = {
 };
 
 export type BusinessProfile = {
-  namaUsaha: string;
-  alamatUsaha: string;
-  kecamatanUsaha: string;
+  namaUsaha: string | null;
+  alamatUsaha: string | null;
+  kecamatanUsaha: string | null;
   belumMemilikiLokasi: boolean;
+  memilikiUsahaKuliner: boolean | null;
+  kecamatanUsahaId: string | null;
+  kecamatanDiminatiId: string | null;
+  kecamatanDomisiliId: string | null;
+  alamatRumah: string | null;
+};
+
+export type UpdateBusinessProfilePayload = {
+  memilikiUsahaKuliner?: boolean | null;
+  namaUsaha?: string | null;
+  alamatUsaha?: string | null;
+  kecamatanUsaha?: string | null;
+  belumMemilikiLokasi?: boolean;
+  kecamatanUsahaId?: string | null;
+  kecamatanDiminatiId?: string | null;
+  kecamatanDomisiliId?: string | null;
+  alamatRumah?: string | null;
 };
 
 export type AuthenticatedUser = {
@@ -115,10 +132,10 @@ async function parseErrorResponse(
     // fall through to status-based fallback
   }
 
-  if (res.status === 502 || res.status === 503 || res.status === 504) {
+  if (res.status >= 500) {
     return {
       message:
-        "Server API (port 4000) belum berjalan atau tidak dapat dihubungi.",
+        "Server API sedang tidak dapat dihubungi. Pastikan backend berjalan lalu coba lagi.",
     };
   }
 
@@ -217,7 +234,7 @@ export async function getBusinessProfile(): Promise<BusinessProfileResponse> {
 }
 
 export async function updateBusinessProfile(
-  payload: BusinessProfile,
+  payload: UpdateBusinessProfilePayload,
 ): Promise<BusinessProfileResponse> {
   const res = await request("/auth/profile", {
     method: "PUT",

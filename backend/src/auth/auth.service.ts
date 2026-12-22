@@ -15,6 +15,10 @@ import { RegisterDto } from './dto/register.dto.js';
 import { ResendVerificationDto } from './dto/resend-verification.dto.js';
 import { UpdateBusinessProfileDto } from './dto/business-profile.dto.js';
 import {
+  findKecamatanById,
+  findKecamatanByName,
+} from '../common/kecamatan-options.js';
+import {
   LocalAuthStore,
   type LocalBusinessProfileRecord,
 } from './local-auth.store.js';
@@ -32,6 +36,42 @@ const MAGIC_LINK_MAX_REQUESTS_PER_HOUR = 5;
 const MAGIC_LINK_GENERIC_MESSAGE =
   'Jika email terdaftar, tautan telah dikirim ke email Anda.';
 
+const LEGACY_PROFILE_PLACEHOLDERS = new Set([
+  'belum ditentukan',
+  'belum memiliki lokasi usaha',
+  'usaha kuliner baru',
+]);
+
+function normalizeOptionalText(
+  value: string | null | undefined,
+): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeLegacyOptionalText(
+  value: string | null | undefined,
+): string | null {
+  const normalized = normalizeOptionalText(value);
+  if (!normalized) return null;
+  return LEGACY_PROFILE_PLACEHOLDERS.has(normalized.toLowerCase())
+    ? null
+    : normalized;
+}
+
+type BusinessProfileSnapshot = {
+  namaUsaha?: string | null;
+  alamatUsaha?: string | null;
+  kecamatanUsaha?: string | null;
+  belumMemilikiLokasi?: boolean | null;
+  memilikiUsahaKuliner?: boolean | null;
+  kecamatanUsahaId?: string | null;
+  kecamatanDiminatiId?: string | null;
+  kecamatanDomisiliId?: string | null;
+  alamatRumah?: string | null;
+};
+
 type PublicUserInput = {
   id: string;
   fullName: string;
@@ -39,12 +79,7 @@ type PublicUserInput = {
   plan: string;
   emailVerifiedAt?: Date | string | null;
   hasCompletedBusinessProfile?: boolean;
-  businessProfile?: {
-    namaUsaha: string;
-    alamatUsaha: string;
-    kecamatanUsaha: string;
-    belumMemilikiLokasi: boolean;
-  } | null;
+  businessProfile?: BusinessProfileSnapshot | null;
   createdAt?: Date | string;
 };
 
@@ -186,13 +221,9 @@ export class AuthService {
       this.rateLimitService.recordResendCooldown(email);
       await this.sendMagicLinkForUser(user);
     } catch (error: unknown) {
-      if (error instanceof HttpException && error.getStatus() === 429) {
-        throw error;
-      }
-
       if (error instanceof HttpException) {
         this.logger.error('Gagal memproses tautan masuk.');
-        return genericResponse;
+        throw error;
       }
 
       if (this.shouldUseLocalFallback(error)) {
@@ -379,6 +410,11 @@ export class AuthService {
               alamatUsaha: true,
               kecamatanUsaha: true,
               belumMemilikiLokasi: true,
+              memilikiUsahaKuliner: true,
+              kecamatanUsahaId: true,
+              kecamatanDiminatiId: true,
+              kecamatanDomisiliId: true,
+              alamatRumah: true,
             },
           },
         },
@@ -420,6 +456,11 @@ export class AuthService {
               alamatUsaha: true,
               kecamatanUsaha: true,
               belumMemilikiLokasi: true,
+              memilikiUsahaKuliner: true,
+              kecamatanUsahaId: true,
+              kecamatanDiminatiId: true,
+              kecamatanDomisiliId: true,
+              alamatRumah: true,
             },
           },
         },
@@ -431,7 +472,7 @@ export class AuthService {
 
       return {
         hasCompletedBusinessProfile: Boolean(user.hasCompletedBusinessProfile),
-        profile: user.businessProfile,
+        profile: this.toPublicBusinessProfile(user.businessProfile),
       };
     } catch (error: unknown) {
       if (error instanceof UnauthorizedException) throw error;
@@ -444,7 +485,7 @@ export class AuthService {
 
       return {
         hasCompletedBusinessProfile: Boolean(user.hasCompletedBusinessProfile),
-        profile: user.businessProfile ?? null,
+        profile: this.toPublicBusinessProfile(user.businessProfile),
       };
     }
   }
@@ -640,9 +681,68 @@ export class AuthService {
   private normalizeBusinessProfile(
     dto: UpdateBusinessProfileDto,
   ): LocalBusinessProfileRecord {
-    const namaUsaha = dto.namaUsaha?.trim() ?? '';
-    const alamatUsaha = dto.alamatUsaha?.trim() ?? '';
-    const kecamatanUsaha = dto.kecamatanUsaha?.trim() ?? '';
+    const hasNewPayload =
+      dto.memilikiUsahaKuliner !== undefined ||
+      dto.kecamatanUsahaId !== undefined ||
+      dto.kecamatanDiminatiId !== undefined ||
+      dto.kecamatanDomisiliId !== undefined ||
+      dto.alamatRumah !== undefined;
+
+    if (!hasNewPayload && dto.belumMemilikiLokasi !== undefined) {
+      return this.normalizeLegacyBusinessProfile(dto);
+    }
+
+    const memilikiUsahaKuliner = dto.memilikiUsahaKuliner ?? null;
+    const kecamatanDiminatiId = this.normalizeKecamatanId(
+      dto.kecamatanDiminatiId,
+      'Kecamatan diminati',
+    );
+    const alamatRumah = normalizeOptionalText(dto.alamatRumah);
+    const kecamatanDomisiliId = this.normalizeKecamatanId(
+      dto.kecamatanDomisiliId,
+      'Kecamatan domisili',
+    );
+
+    if (alamatRumah && !kecamatanDomisiliId) {
+      throw new BadRequestException(
+        'Kecamatan domisili wajib dipilih jika alamat rumah diisi',
+      );
+    }
+
+    let kecamatanUsahaId = this.normalizeKecamatanId(
+      dto.kecamatanUsahaId,
+      'Kecamatan lokasi usaha',
+    );
+    let namaUsaha = normalizeOptionalText(dto.namaUsaha);
+    let alamatUsaha = normalizeOptionalText(dto.alamatUsaha);
+
+    if (memilikiUsahaKuliner === false) {
+      kecamatanUsahaId = null;
+      namaUsaha = null;
+      alamatUsaha = null;
+    }
+
+    const lokasiUsaha = findKecamatanById(kecamatanUsahaId);
+
+    return {
+      namaUsaha,
+      alamatUsaha,
+      kecamatanUsaha: lokasiUsaha?.nama ?? null,
+      belumMemilikiLokasi: kecamatanUsahaId === null,
+      memilikiUsahaKuliner,
+      kecamatanUsahaId,
+      kecamatanDiminatiId,
+      kecamatanDomisiliId,
+      alamatRumah,
+    };
+  }
+
+  private normalizeLegacyBusinessProfile(
+    dto: UpdateBusinessProfileDto,
+  ): LocalBusinessProfileRecord {
+    const namaUsaha = normalizeLegacyOptionalText(dto.namaUsaha);
+    const alamatUsaha = normalizeLegacyOptionalText(dto.alamatUsaha);
+    const kecamatanUsaha = normalizeLegacyOptionalText(dto.kecamatanUsaha);
 
     if (!dto.belumMemilikiLokasi) {
       if (!namaUsaha) {
@@ -655,31 +755,72 @@ export class AuthService {
         throw new BadRequestException('Kecamatan usaha wajib diisi');
       }
 
+      const matchedKecamatan = findKecamatanByName(kecamatanUsaha);
+      if (!matchedKecamatan) {
+        throw new BadRequestException('Kecamatan usaha tidak valid');
+      }
+
       return {
         namaUsaha,
         alamatUsaha,
-        kecamatanUsaha,
+        kecamatanUsaha: matchedKecamatan.nama,
         belumMemilikiLokasi: false,
+        memilikiUsahaKuliner: null,
+        kecamatanUsahaId: null,
+        kecamatanDiminatiId: null,
+        kecamatanDomisiliId: null,
+        alamatRumah: null,
       };
     }
 
     return {
-      namaUsaha: namaUsaha || 'Usaha Kuliner Baru',
-      alamatUsaha: alamatUsaha || 'Belum Memiliki Lokasi Usaha',
-      kecamatanUsaha: kecamatanUsaha || 'Belum Ditentukan',
+      namaUsaha,
+      alamatUsaha,
+      kecamatanUsaha,
       belumMemilikiLokasi: true,
+      memilikiUsahaKuliner: null,
+      kecamatanUsahaId: null,
+      kecamatanDiminatiId: null,
+      kecamatanDomisiliId: null,
+      alamatRumah: null,
+    };
+  }
+
+  private normalizeKecamatanId(
+    value: string | null | undefined,
+    label: string,
+  ): string | null {
+    const id = normalizeOptionalText(value);
+    if (!id) return null;
+
+    const matched = findKecamatanById(id);
+    if (!matched) {
+      throw new BadRequestException(`${label} tidak valid`);
+    }
+
+    return matched.id;
+  }
+
+  private toPublicBusinessProfile(
+    profile: BusinessProfileSnapshot | null | undefined,
+  ) {
+    if (!profile) return null;
+
+    return {
+      namaUsaha: profile.namaUsaha ?? null,
+      alamatUsaha: profile.alamatUsaha ?? null,
+      kecamatanUsaha: profile.kecamatanUsaha ?? null,
+      belumMemilikiLokasi: Boolean(profile.belumMemilikiLokasi),
+      memilikiUsahaKuliner: profile.memilikiUsahaKuliner ?? null,
+      kecamatanUsahaId: profile.kecamatanUsahaId ?? null,
+      kecamatanDiminatiId: profile.kecamatanDiminatiId ?? null,
+      kecamatanDomisiliId: profile.kecamatanDomisiliId ?? null,
+      alamatRumah: profile.alamatRumah ?? null,
     };
   }
 
   private toPublicUser(user: PublicUserInput) {
-    const profile = user.businessProfile
-      ? {
-          namaUsaha: user.businessProfile.namaUsaha,
-          alamatUsaha: user.businessProfile.alamatUsaha,
-          kecamatanUsaha: user.businessProfile.kecamatanUsaha,
-          belumMemilikiLokasi: user.businessProfile.belumMemilikiLokasi,
-        }
-      : null;
+    const profile = this.toPublicBusinessProfile(user.businessProfile);
 
     return {
       id: user.id,

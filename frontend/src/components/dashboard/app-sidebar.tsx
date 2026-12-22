@@ -10,6 +10,7 @@ import {
   Loader2,
   LogOut,
   Map,
+  MapPinned,
   Menu,
   Scale,
   User,
@@ -23,6 +24,7 @@ import { LokaGisLogo } from "@/components/brand/lokagis-logo";
 export type TabKey =
   | "dashboard"
   | "peta"
+  | "alternatif"
   | "ranking"
   | "bandingkan"
   | "tentang"
@@ -38,12 +40,20 @@ type AppSidebarProps = {
 
 const navItems = [
   { key: "dashboard" as TabKey, label: "Dashboard", icon: LayoutDashboard },
-  { key: "peta" as TabKey, label: "Peta Potensi", icon: Map },
+  { key: "peta" as TabKey, label: "Peta Potensi Pasar", icon: Map },
+  { key: "alternatif" as TabKey, label: "Alternatif Wilayah", icon: MapPinned },
   { key: "ranking" as TabKey, label: "Ranking Kecamatan", icon: BarChart3 },
   { key: "bandingkan" as TabKey, label: "Bandingkan Wilayah", icon: Scale },
   { key: "tentang" as TabKey, label: "Tentang Data", icon: Info },
   { key: "profil" as TabKey, label: "Profil Akun", icon: User },
 ];
+
+const PAGE_ROUTES: Partial<Record<TabKey, string>> = {
+  dashboard: "/dashboard",
+  peta: "/dashboard/peta",
+  alternatif: "/dashboard/alternatif-wilayah",
+  ranking: "/dashboard/ranking-kecamatan",
+};
 
 const SIDEBAR_STORAGE_KEY = "lokagis_sidebar_collapsed";
 const SIDEBAR_CHANGE_EVENT = "lokagis-sidebar-change";
@@ -211,8 +221,8 @@ function SidebarFooter({
         <Link
           href="/dashboard/profil-usaha"
           onClick={onProfileClick}
-          title={compact ? "Profil" : undefined}
-          aria-label="Profil"
+          title={compact ? "Profil Usaha" : undefined}
+          aria-label="Profil Usaha"
           aria-current={isProfileActive ? "page" : undefined}
           className={cn(
             "relative flex h-10 w-full items-center rounded-xl border text-sm font-medium transition-colors no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70",
@@ -230,9 +240,9 @@ function SidebarFooter({
             )}
           />
           <User className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
-          {!compact && <span className="whitespace-nowrap">Profil</span>}
+          {!compact && <span className="whitespace-nowrap">Profil Usaha</span>}
         </Link>
-        <SidebarTooltip label="Profil" visible={compact} />
+        <SidebarTooltip label="Profil Usaha" visible={compact} />
       </div>
 
       <div className="group relative">
@@ -316,10 +326,16 @@ export default function AppSidebar({
   };
 
   const handleNavigateTab = (tab: TabKey) => {
-    if (tab === "dashboard") {
-      router.push("/dashboard");
+    const targetRoute = PAGE_ROUTES[tab];
+    if (targetRoute) {
+      if (pathname !== targetRoute) {
+        router.push(targetRoute);
+        return;
+      }
+      onTabChange(tab);
       return;
     }
+
     if (pathname !== "/dashboard/peta") {
       router.push(`/dashboard/peta#${tab}`);
       return;

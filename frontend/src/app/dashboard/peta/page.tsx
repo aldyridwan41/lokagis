@@ -1,48 +1,47 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, type ChangeEvent } from "react";
 import {
-  BarChart3,
-  Briefcase,
   Info,
   Map as MapIcon,
   Scale,
   Sparkles,
   User,
-  Users,
-  MapPinned,
-  Store,
-  Navigation,
-  Trophy,
-  ArrowRight,
-  SlidersHorizontal,
-  Lock,
 } from "lucide-react";
 
 import dynamic from "next/dynamic";
 
 import ProtectedShell, { useAuthUser } from "@/components/dashboard/protected-shell";
 import AppSidebar, { type TabKey } from "@/components/dashboard/app-sidebar";
-import RankingChart from "@/components/dashboard/ranking-chart";
 import ProfilToast from "@/components/dashboard/profil-toast";
-import { KecamatanDetailPanel } from "@/components/dashboard/kecamatan-detail-panel";
+import NavbarAIAgent from "@/components/dashboard/floating-ai-agent";
 
 const PotentialMapV2 = dynamic(() => import("@/components/dashboard/potential-map-v2"), {
   ssr: false,
 });
 
-import { getMarketPotentialOverview } from "@/lib/api/market-potential";
+import {
+  getKecamatanOptions,
+  getMarketPotentialOverview,
+  type KecamatanOption,
+} from "@/lib/api/market-potential";
 import type {
   OverviewResponsePayload,
   KecamatanRankItem,
 } from "@/lib/types/analisis-pasar";
 import { logout } from "@/lib/api/auth";
+import {
+  clearFocusSelection,
+  resolveActiveFocus,
+  resolveProfileFocus,
+} from "@/lib/focus-wilayah";
+import { useFocusSelection } from "@/lib/use-focus-selection";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 export default function DashboardWorkspace() {
   return (
-    <ProtectedShell requireCompletedProfile>
+    <ProtectedShell>
       <DashboardContent />
     </ProtectedShell>
   );
@@ -51,13 +50,44 @@ export default function DashboardWorkspace() {
 function DashboardContent() {
   const router = useRouter();
   const { user } = useAuthUser();
-  const profileComplete = user.hasCompletedBusinessProfile;
   const [activeTab, setActiveTab] = useState<TabKey>("peta");
   const [overview, setOverview] = useState<OverviewResponsePayload | null>(null);
-  const [selectedKecamatan, setSelectedKecamatan] = useState<KecamatanRankItem | null>(null);
+  const [kecamatanOptions, setKecamatanOptions] = useState<KecamatanOption[]>(
+    [],
+  );
+  const { selection, setSelection } = useFocusSelection();
+  const [resetViewSignal, setResetViewSignal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const ranking = useMemo(() => overview?.ranking ?? [], [overview]);
+  const geojson = overview?.geojson ?? null;
+
+  const profileFocus = useMemo(
+    () =>
+      resolveProfileFocus(user.businessProfile, kecamatanOptions, ranking),
+    [user.businessProfile, kecamatanOptions, ranking],
+  );
+
+  const activeFocus = useMemo(
+    () =>
+      resolveActiveFocus(
+        selection,
+        user.businessProfile,
+        kecamatanOptions,
+        ranking,
+      ),
+    [selection, user.businessProfile, kecamatanOptions, ranking],
+  );
+
+  const selectedKecamatan = activeFocus?.item ?? null;
+  const focusLabel = activeFocus?.label ?? null;
+
+  const sortedKecamatanOptions = useMemo(
+    () => [...ranking].sort((a, b) => a.nama.localeCompare(b.nama, "id")),
+    [ranking]
+  );
 
   // Bandingkan Wilayah State
   const [compareKec1, setCompareKec1] = useState<string>("");
@@ -86,30 +116,79 @@ function DashboardContent() {
     }
   }, []);
 
+  const loadKecamatanOptions = useCallback(async () => {
+    try {
+      const options = await getKecamatanOptions();
+      if (Array.isArray(options)) {
+        setKecamatanOptions(options);
+      }
+    } catch (err) {
+      console.error("Failed to load kecamatan options:", err);
+    }
+  }, []);
+
   useEffect(() => {
     void loadData();
-  }, [loadData]);
+    void loadKecamatanOptions();
+  }, [loadData, loadKecamatanOptions]);
 
-  // Set highlight/fokus kecamatan usaha jika user sudah memiliki lokasi
-  useEffect(() => {
-    if (!profileComplete || !overview?.ranking || overview.ranking.length === 0) return;
-    const profile = user.businessProfile;
-    if (!profile || profile.belumMemilikiLokasi || !profile.kecamatanUsaha) return;
-    const found = overview.ranking.find(
-      (r) => r.nama.toLowerCase() === profile.kecamatanUsaha.toLowerCase()
-    );
-    if (found) {
-      setSelectedKecamatan(found);
+  const selectManualKecamatan = useCallback(
+    (item: KecamatanRankItem) => {
+      setSelection({ kind: "manual", id: item.id });
+    },
+    [setSelection],
+  );
+
+  const handleShowAllMakassar = useCallback(() => {
+    setSelection({ kind: "all" });
+    setResetViewSignal((signal) => signal + 1);
+  }, [setSelection]);
+
+  const handleRestoreProfileFocus = useCallback(() => {
+    if (!profileFocus) return;
+    setSelection({ kind: "profile" });
+  }, [profileFocus, setSelection]);
+
+  const handleMapKecamatanSelect = useCallback(
+    (item: KecamatanRankItem | null) => {
+      if (!item) {
+        setSelection({ kind: "all" });
+        return;
+      }
+      selectManualKecamatan(item);
+      setIsPotentialLayerActive(true);
+    },
+    [selectManualKecamatan, setSelection]
+  );
+
+  const handleKecamatanDropdownChange = (
+    event: ChangeEvent<HTMLSelectElement>
+  ) => {
+    const selectedId = event.target.value;
+    if (!selectedId) {
+      handleShowAllMakassar();
+      return;
     }
-  }, [profileComplete, overview, user.businessProfile]);
+    const found = ranking.find((item) => item.id === selectedId);
+    if (found) {
+      selectManualKecamatan(found);
+    }
+  };
 
   const handleTabChange = useCallback((tab: TabKey) => {
-    setActiveTab(tab);
-    // Jika tab adalah profilUsaha, navigasi ke halaman profil usaha
     if (tab === "profilUsaha") {
       router.push("/dashboard/profil-usaha");
       return;
     }
+    if (tab === "alternatif") {
+      router.push("/dashboard/alternatif-wilayah");
+      return;
+    }
+    if (tab === "ranking") {
+      router.push("/dashboard/ranking-kecamatan");
+      return;
+    }
+    setActiveTab(tab);
     // Untuk tab lainnya, scroll ke section
     const element = document.getElementById(tab);
     if (element) {
@@ -121,17 +200,21 @@ function DashboardContent() {
   useEffect(() => {
     if (loading) return;
     const hash = decodeURIComponent(window.location.hash.slice(1));
-    if (!["peta", "ranking", "bandingkan", "tentang", "profil"].includes(hash)) return;
+    if (hash === "ranking") {
+      router.replace("/dashboard/ranking-kecamatan");
+      return;
+    }
+    if (!["peta", "bandingkan", "tentang", "profil"].includes(hash)) return;
     setActiveTab(hash as TabKey);
     const frame = window.requestAnimationFrame(() => {
       document.getElementById(hash)?.scrollIntoView({ behavior: "auto", block: "start" });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [loading]);
+  }, [loading, router]);
 
   useEffect(() => {
     if (loading) return;
-    const sectionIds: TabKey[] = ["peta", "ranking", "bandingkan", "tentang", "profil"];
+    const sectionIds: TabKey[] = ["peta", "bandingkan", "tentang", "profil"];
     const observerCallback: IntersectionObserverCallback = (entries) => {
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
@@ -157,16 +240,14 @@ function DashboardContent() {
     setIsLoggingOut(true);
     try {
       await logout();
-      toast.success("Berhasil keluar.");
+      clearFocusSelection();
+      toast.success("Berhasil logout");
     } catch {
       toast.error("Gagal logout");
     } finally {
       router.replace("/auth?mode=login");
     }
   }, [router]);
-
-  const ranking = overview?.ranking || [];
-  const geojson = overview?.geojson || null;
 
   const k1Data = ranking.find((r) => r.nama === compareKec1);
   const k2Data = ranking.find((r) => r.nama === compareKec2);
@@ -233,10 +314,11 @@ function DashboardContent() {
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-400">
                 15 Kecamatan Aktif
               </span>
+              <NavbarAIAgent activeKecamatan={selectedKecamatan} />
             </div>
           </div>
 
@@ -264,15 +346,71 @@ function DashboardContent() {
               )}
             </div>
 
+            <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#0b121c]/80 p-4 lg:flex-row lg:items-end lg:justify-between">
+              <div className="w-full lg:max-w-sm">
+                <label
+                  htmlFor="peta-kecamatan-select"
+                  className="mb-1.5 block text-xs font-semibold text-white/70"
+                >
+                  Pilih Kecamatan
+                </label>
+                <select
+                  id="peta-kecamatan-select"
+                  aria-label="Pilih kecamatan"
+                  value={selectedKecamatan?.id ?? ""}
+                  onChange={handleKecamatanDropdownChange}
+                  className="w-full rounded-xl border border-white/10 bg-[#0d141c] px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
+                >
+                  <option value="">Pilih kecamatan...</option>
+                  {sortedKecamatanOptions.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      Kecamatan {item.nama}
+                    </option>
+                  ))}
+                </select>
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="mt-2 text-[11px] leading-5 text-white/55"
+                >
+                  {selectedKecamatan
+                    ? focusLabel ??
+                      "Dipilih manual untuk sesi eksplorasi ini."
+                    : "Pilih kecamatan pada peta atau daftar untuk melihat informasi wilayah."}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleShowAllMakassar}
+                  className="inline-flex h-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-xs font-semibold text-white/75 transition-colors hover:border-white/20 hover:bg-white/10 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+                >
+                  Lihat seluruh Makassar
+                </button>
+                {profileFocus && (
+                  <button
+                    type="button"
+                    onClick={handleRestoreProfileFocus}
+                    className="inline-flex h-10 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+                  >
+                    Kembali ke acuan profil
+                  </button>
+                )}
+              </div>
+            </div>
+
             {isBelumMemilikiLokasiUser && (
               <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-white">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 font-bold text-emerald-300">
                     <Sparkles className="h-4 w-4 text-emerald-400" />
-                    <span>Wilayah Potensial untuk Dipertimbangkan</span>
+                    <span>Jelajahi Wilayah Makassar</span>
                   </div>
                   <p className="text-white/70">
-                    Wilayah berkelas <strong>Potensi Tinggi (🟢)</strong> disajikan sebagai rekomendasi bahan pertimbangan tempat usaha baru Anda.
+                    Gunakan warna kelas potensi sebagai panduan eksplorasi awal.
+                    Hasil LokaGIS bersifat relatif antarkecamatan dan bukan
+                    rekomendasi lokasi usaha.
                   </p>
                 </div>
                 <span className="text-[10px] text-white/40 italic shrink-0">
@@ -286,73 +424,16 @@ function DashboardContent() {
                 geojson={geojson}
                 ranking={ranking}
                 selectedKecamatan={selectedKecamatan}
-                onKecamatanSelect={(item) => {
-                  setSelectedKecamatan(item);
-                  if (item && profileComplete) setIsPotentialLayerActive(true);
-                }}
+                onKecamatanSelect={handleMapKecamatanSelect}
                 isPotentialLayerActive={isPotentialLayerActive}
                 onTogglePotentialLayer={setIsPotentialLayerActive}
-                isProfileComplete={profileComplete}
+                isProfileComplete={true}
+                resetViewSignal={resetViewSignal}
               />
             </div>
           </section>
 
-          {/* SECTION 2: RANKING KECAMATAN */}
-          <section id="ranking" className="scroll-mt-24 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-                  <BarChart3 className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-extrabold text-white">Peringkat Potensi Pasar Kecamatan (1 - 15)</h2>
-                  <p className="text-xs text-white/60 mt-0.5">
-                    Peringkat berdasarkan total skor potensi pasar 4 indikator spasial (*Bukan klaim lokasi terbaik atau jaminan keberhasilan)
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {profileComplete ? (
-              <div className="w-full rounded-3xl border border-white/10 bg-[#0c121e]/80 p-6 backdrop-blur-2xl shadow-2xl">
-                <RankingChart
-                  ranking={ranking}
-                  selectedKecamatan={selectedKecamatan}
-                  onSelectKecamatan={(item) => {
-                    setSelectedKecamatan(item);
-                    handleTabChange("peta");
-                  }}
-                />
-              </div>
-            ) : (
-              <div className="relative overflow-hidden rounded-3xl border border-amber-500/20 bg-[#0c121a] p-8 text-center shadow-2xl">
-                {/* Blurred preview background */}
-                <div className="filter blur-md opacity-20 pointer-events-none select-none">
-                  <RankingChart ranking={ranking} selectedKecamatan={null} onSelectKecamatan={() => {}} />
-                </div>
-                {/* Lock Card Overlay */}
-                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 bg-black/60 backdrop-blur-md space-y-3">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 shadow-lg">
-                    <Lock className="h-6 w-6" />
-                  </div>
-                  <h3 className="text-base sm:text-lg font-bold text-white">Ranking Kecamatan Terkunci</h3>
-                  <p className="text-xs text-white/60 max-w-md leading-relaxed">
-                    Lengkapi Profil Usaha Anda terlebih dahulu untuk membuka peringkat dan analisis potensi 15 kecamatan di Kota Makassar.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => router.push("/dashboard/profil-usaha")}
-                    className="mt-2 rounded-2xl bg-emerald-500 px-5 py-2.5 text-xs font-semibold text-[#04140e] hover:bg-emerald-400 transition-all cursor-pointer shadow-xl flex items-center gap-2"
-                  >
-                    <span>Lengkapi Profil Usaha</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* SECTION 3: BANDINGKAN WILAYAH */}
+          {/* SECTION 2: BANDINGKAN WILAYAH */}
           <section id="bandingkan" className="scroll-mt-24 space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2.5">

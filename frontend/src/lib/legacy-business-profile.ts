@@ -1,12 +1,18 @@
 import {
   updateBusinessProfile,
   type AuthenticatedUser,
-  type BusinessProfile,
 } from "@/lib/api/auth";
 
 export const LEGACY_PROFILE_STORAGE_KEY = "lokagis_profil_usaha";
 
-export function readLegacyBusinessProfile(): BusinessProfile | null {
+export type LegacyBusinessProfile = {
+  namaUsaha: string;
+  alamatUsaha: string;
+  kecamatanUsaha: string;
+  belumMemilikiLokasi: boolean;
+};
+
+export function readLegacyBusinessProfile(): LegacyBusinessProfile | null {
   if (typeof window === "undefined") return null;
 
   try {
@@ -58,7 +64,7 @@ export function readLegacyBusinessProfile(): BusinessProfile | null {
 export async function syncLegacyBusinessProfile(
   user: AuthenticatedUser,
 ): Promise<{ user: AuthenticatedUser; migrated: boolean }> {
-  if (user.hasCompletedBusinessProfile) {
+  if (user.hasCompletedBusinessProfile || user.businessProfile) {
     return { user, migrated: false };
   }
 

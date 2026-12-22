@@ -81,12 +81,18 @@ model Poi {
 
 // ─── Business Profile ────────────────────────────────────────
 model BusinessProfile {
-  id                  String @id @default(uuid())
-  userId              String @unique
-  namaUsaha           String
-  alamatUsaha         String
-  kecamatanUsaha      String
+  id                  String  @id @default(uuid())
+  userId              String  @unique
+  namaUsaha           String?
+  alamatUsaha         String?
+  kecamatanUsaha      String?
   belumMemilikiLokasi Boolean @default(false)
+
+  memilikiUsahaKuliner Boolean?
+  kecamatanUsahaId     String?
+  kecamatanDiminatiId  String?
+  kecamatanDomisiliId  String?
+  alamatRumah          String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

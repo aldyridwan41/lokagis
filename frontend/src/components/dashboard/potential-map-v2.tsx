@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useEffect, useCallback, useRef } from "react";
 import { MapContainer, TileLayer, GeoJSON, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -26,6 +26,7 @@ interface Props {
   isPotentialLayerActive?: boolean;
   onTogglePotentialLayer?: (active: boolean) => void;
   isProfileComplete?: boolean;
+  resetViewSignal?: number;
   tileUrl?: string;
   tileKey?: string;
   basemapIdx?: number;
@@ -45,18 +46,35 @@ const CLASS_COLORS = {
   rendah: "#EF4444", // Merah
 };
 
+function fitMapToMakassarBounds(map: L.Map, geojson: unknown) {
+  const collection = geojson as { features?: unknown[] } | null | undefined;
+  if (
+    !collection ||
+    !Array.isArray(collection.features) ||
+    collection.features.length === 0
+  ) {
+    return;
+  }
+
+  try {
+    const bounds = L.geoJSON(
+      collection as Parameters<typeof L.geoJSON>[0]
+    ).getBounds();
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
+      return;
+    }
+  } catch {
+    // fallback below
+  }
+
+  map.fitBounds([[-5.04, 119.32], [-5.18, 119.48]]);
+}
+
 function MapInit({ geojson }: { geojson: any }) {
   const map = useMap();
   useEffect(() => {
-    if (!geojson || !geojson.features || geojson.features.length === 0) return;
-    try {
-      const bounds = L.geoJSON(geojson).getBounds();
-      if (bounds.isValid()) {
-        map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
-      }
-    } catch {
-      map.fitBounds([[-5.04, 119.32], [-5.18, 119.48]]);
-    }
+    fitMapToMakassarBounds(map, geojson);
   }, [map, geojson]);
   return null;
 }
@@ -69,10 +87,25 @@ export default function PotentialMapV2({
   isPotentialLayerActive = false,
   onTogglePotentialLayer,
   isProfileComplete = false,
+  resetViewSignal = 0,
 }: Props) {
   const router = useRouter();
   const mapRef = useRef<L.Map | null>(null);
   const geojsonLayerRef = useRef<L.GeoJSON | null>(null);
+  const selectedKecamatanRef = useRef<KecamatanRankItem | null>(
+    selectedKecamatan ?? null
+  );
+
+  useEffect(() => {
+    selectedKecamatanRef.current = selectedKecamatan ?? null;
+  }, [selectedKecamatan]);
+
+  useEffect(() => {
+    if (resetViewSignal === 0) return;
+    const map = mapRef.current;
+    if (!map || !geojson) return;
+    fitMapToMakassarBounds(map, geojson);
+  }, [resetViewSignal, geojson]);
 
   const getStyle = useCallback(
     (feature: any) => {
@@ -98,6 +131,29 @@ export default function PotentialMapV2({
     [isPotentialLayerActive, isProfileComplete]
   );
 
+  const getFeatureStyle = useCallback(
+    (feature: Parameters<typeof getStyle>[0]) => {
+      const baseStyle = getStyle(feature);
+      const props = feature?.properties;
+      const isSelected =
+        selectedKecamatan &&
+        (props?.kecamatanId === selectedKecamatan.id ||
+          props?.NAME_3?.toLowerCase() === selectedKecamatan.nama?.toLowerCase() ||
+          props?.kecamatan?.toLowerCase() === selectedKecamatan.nama?.toLowerCase());
+
+      if (!isSelected) return baseStyle;
+
+      return {
+        ...baseStyle,
+        weight: 3,
+        opacity: 1,
+        color: "#ffffff",
+        fillOpacity: Math.min((baseStyle.fillOpacity ?? 0.55) + 0.18, 0.82),
+      };
+    },
+    [getStyle, selectedKecamatan]
+  );
+
   // Sync selection from parent
   useEffect(() => {
     if (!geojsonLayerRef.current) return;
@@ -110,16 +166,9 @@ export default function PotentialMapV2({
           props?.NAME_3?.toLowerCase() === selectedKecamatan.nama?.toLowerCase() ||
           props?.kecamatan?.toLowerCase() === selectedKecamatan.nama?.toLowerCase());
 
-      if (isSelected) {
-        const cls = props?.potentialClass as keyof typeof CLASS_COLORS | undefined;
-        const baseColor = isPotentialLayerActive && isProfileComplete && cls && CLASS_COLORS[cls] ? CLASS_COLORS[cls] : "#10B981";
+      layer.setStyle(getFeatureStyle(layer.feature));
 
-        layer.setStyle({
-          weight: 1.5,
-          color: "#ffffff",
-          fillColor: baseColor,
-          fillOpacity: 0.8,
-        });
+      if (isSelected) {
         layer.bringToFront();
 
         if (mapRef.current) {
@@ -128,11 +177,9 @@ export default function PotentialMapV2({
             mapRef.current.flyToBounds(bounds, { padding: [50, 50], maxZoom: 14, duration: 1.2 });
           }
         }
-      } else {
-        layer.setStyle(getStyle(layer.feature));
       }
     });
-  }, [selectedKecamatan, isPotentialLayerActive, isProfileComplete, getStyle]);
+  }, [selectedKecamatan, getFeatureStyle]);
 
   const onEachFeature = useCallback(
     (feature: any, layer: L.GeoJSON) => {
@@ -143,6 +190,19 @@ export default function PotentialMapV2({
         `<div><strong>${nama}</strong><br/>Rank #${props.rank || "-"} • Skor ${props.score || "-"}/100</div>`,
         { sticky: true, direction: "top", className: "kel-tooltip" }
       );
+
+      layer.on("add", () => {
+        const element = (
+          layer as unknown as { getElement?: () => Element | null }
+        ).getElement?.();
+        if (element) {
+          element.setAttribute(
+            "data-kecamatan-id",
+            String(props.kecamatanId ?? "")
+          );
+          element.setAttribute("data-kecamatan-nama", nama);
+        }
+      });
 
       layer.on({
         click: () => {
@@ -155,20 +215,26 @@ export default function PotentialMapV2({
         },
         mouseover: (e) => {
           const t = e.target;
-          if (selectedKecamatan?.nama !== nama) {
-            t.setStyle({ weight: 1.0, color: "#ffffff", fillOpacity: 0.7 });
-            t.bringToFront();
+          if (selectedKecamatanRef.current?.nama !== nama) {
+            const baseStyle = getStyle(feature);
+            t.setStyle({
+              ...baseStyle,
+              weight: 1.5,
+              opacity: 0.95,
+              color: "#f8fafc",
+              fillOpacity: Math.min((baseStyle.fillOpacity ?? 0.55) + 0.08, 0.68),
+            });
           }
         },
         mouseout: (e) => {
           const t = e.target;
-          if (selectedKecamatan?.nama !== nama) {
+          if (selectedKecamatanRef.current?.nama !== nama) {
             t.setStyle(getStyle(feature));
           }
         },
       });
     },
-    [ranking, selectedKecamatan, onKecamatanSelect, getStyle]
+    [ranking, onKecamatanSelect, getStyle]
   );
 
   return (
@@ -242,9 +308,17 @@ export default function PotentialMapV2({
             maxZoom={20}
           />
           <GeoJSON
-            key={JSON.stringify(geojson) + String(isPotentialLayerActive) + String(isProfileComplete)}
+            key={
+              JSON.stringify(geojson) +
+              "|" +
+              String(isPotentialLayerActive) +
+              "|" +
+              String(isProfileComplete) +
+              "|" +
+              (selectedKecamatan?.id ?? "none")
+            }
             data={geojson}
-            style={getStyle}
+            style={getFeatureStyle}
             onEachFeature={onEachFeature}
             ref={(r) => {
               geojsonLayerRef.current = r;
